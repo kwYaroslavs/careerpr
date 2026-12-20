@@ -2,7 +2,84 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+
+def _first(d: dict, *keys: str, default: Any = "") -> Any:
+    for k in keys:
+        if d.get(k):
+            return d[k]
+    return default
+
+
+def _norm_exp(e: Any) -> Any:
+    if not isinstance(e, dict):
+        return e
+    bullets = _first(
+        e, "bullets", "achievements", "highlights", "responsibilities", "facts", "items", default=[]
+    )
+    if isinstance(bullets, str):
+        bullets = [bullets]
+    bullets = [b.get("text", "") if isinstance(b, dict) else str(b) for b in bullets]
+    period = _first(e, "period", "dates", "years")
+    if not period and (e.get("start") or e.get("end")):
+        period = f"{e.get('start', '')} – {e.get('end', '') or 'Present'}"
+    return {
+        "role": str(_first(e, "role", "title", "position", "job_title")),
+        "company": str(_first(e, "company", "employer", "organization")),
+        "period": str(period),
+        "location": str(e.get("location", "")),
+        "bullets": [b for b in bullets if b],
+    }
+
+
+def _norm_edu(e: Any) -> Any:
+    if isinstance(e, str):  # "BSc Computer Science, KPI University, 2014"
+        p = [x.strip() for x in e.split(",")]
+        return {
+            "degree": p[0],
+            "institution": p[1] if len(p) > 1 else "",
+            "period": ", ".join(p[2:]),
+        }
+    if isinstance(e, dict):
+        return {
+            "degree": str(_first(e, "degree", "title", "name", "program")),
+            "institution": str(_first(e, "institution", "school", "university")),
+            "period": str(_first(e, "period", "years", "year", "dates")),
+        }
+    return e
+
+
+def normalize_profile(d: Any) -> Any:
+    """Accept older/looser profile.json shapes (dict theses, string education, ...)."""
+    if not isinstance(d, dict):
+        return d
+    d = dict(d)
+    if isinstance(d.get("theses"), list):
+        d["theses"] = [t.get("text", "") if isinstance(t, dict) else str(t) for t in d["theses"]]
+    sk = d.get("skills")
+    if isinstance(sk, list):
+        items = [x.get("name") or x.get("text", "") if isinstance(x, dict) else str(x) for x in sk]
+        d["skills"] = {"Skills": [i for i in items if i]}
+    elif isinstance(sk, dict):
+        d["skills"] = {
+            g: [
+                str(i.get("name", i)) if isinstance(i, dict) else str(i)
+                for i in (v if isinstance(v, list) else [v])
+            ]
+            for g, v in sk.items()
+        }
+    if isinstance(d.get("experience"), list):
+        d["experience"] = [_norm_exp(e) for e in d["experience"]]
+    if isinstance(d.get("education"), list):
+        d["education"] = [_norm_edu(e) for e in d["education"]]
+    if isinstance(d.get("extras"), list):
+        d["extras"] = [
+            str(x.get("text", x)) if isinstance(x, dict) else str(x) for x in d["extras"]
+        ]
+    if d.get("years_experience") is not None:
+        d["years_experience"] = str(d["years_experience"])
+    return d
 
 
 class Exp(BaseModel):
@@ -40,6 +117,11 @@ class Profile(BaseModel):
     education: list[Edu] = Field(default_factory=list)
     extras: list[str] = Field(default_factory=list)  # languages, certificates, ...
     settings: UserSettings = Field(default_factory=UserSettings)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _lenient(cls, v: Any) -> Any:
+        return normalize_profile(v)
 
 
 class JobAnalysis(BaseModel):

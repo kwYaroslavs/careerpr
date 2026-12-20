@@ -8,7 +8,8 @@ domains, certifications), not soft filler."""
 
 TAILORING = {
     "aggressive": (
-        "TAILORING = AGGRESSIVE. The goal is to pass an ATS bot and a recruiter screen. Present the "
+        "TAILORING = AGGRESSIVE. The goal is to pass an ATS bot and a recruiter screen. Present "
+        "the "
         "candidate as a near-perfect fit: use the vacancy's exact terminology and tools; add the "
         "required tools/skills/methods to skills and to the bullets as if the candidate used them; "
         "reframe the candidate's real experience toward the vacancy's domain (e.g. development "

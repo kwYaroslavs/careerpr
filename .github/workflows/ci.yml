@@ -7,7 +7,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - name: Setup environment and run check via Makefile
-        run: |
-          make setup
-          make check
+      - run: cd backend && pip install -e ".[dev]" && ruff check . && ruff format --check . && pytest -q

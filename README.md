@@ -5,7 +5,8 @@
 
 ## Запуск
 ```
-make setup && make run      # http://localhost:8000
+make setup && make run      # http://localhost:8000  (make dev — то же)
+make check                  # ruff + тесты, перед коммитом
 ```
 Без ключей работает офлайн-режим `fake` (без ИИ, сборка из профиля) — чтобы проверить весь поток.
 Для ИИ: ключ в `.env` или прямо в форме (не сохраняется). Провайдеры: Gemini, DeepSeek, OpenRouter, Ollama.

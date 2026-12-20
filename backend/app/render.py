@@ -113,7 +113,7 @@ def html_to_pdf(html: str, max_pages: int = 2, margin: int = 40) -> tuple[bytes,
             pages += 1
             if pages > 8:
                 raise ValueError(
-                    "шаблон не разбивается на страницы (большие таблицы/блоки? используйте обычный поток)"
+                    "шаблон не разбивается на страницы (большие таблицы? используйте обычный поток)"
                 )
         writer.close()
         pdf = buf.getvalue()

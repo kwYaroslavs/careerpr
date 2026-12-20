@@ -126,3 +126,21 @@ def test_target_and_missing_keywords_are_sent_to_ai():
     assert seen["target_match"] == 93 and seen["missing_keywords"] == ["rust"]
     assert "AGGRESSIVE" in seen["prompt_text"] and "93" not in seen["prompt_text"]
     json.dumps(seen)  # payload must be serialisable for every provider
+
+
+def test_old_profile_format_is_accepted():
+    from app.models import Profile
+
+    p = Profile.model_validate(
+        {
+            "name": "X",
+            "theses": [{"text": "Designed APIs", "tags": ["python"]}, "plain"],
+            "experience": [
+                {"company": "A", "title": "Dev", "start": "2020", "facts": [{"text": "did"}]}
+            ],
+            "education": ["BSc CS, KPI University, 2014"],
+        }
+    )
+    assert p.theses == ["Designed APIs", "plain"]
+    assert p.experience[0].role == "Dev" and p.experience[0].bullets == ["did"]
+    assert p.education[0].institution == "KPI University"

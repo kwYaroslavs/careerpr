@@ -105,7 +105,8 @@ def generate_all(
             break
         log.append(f"Совпадение {m.score}% < {target}%: добираю ключевые слова (раунд {n + 1}).")
         for b in blocks:
-            if b.locked or b.key not in ("skills", "summary") and not b.key.startswith("exp_"):
+            boostable = b.key in ("skills", "summary") or b.key.startswith("exp_")
+            if b.locked or not boostable:
                 continue
             run(b, "boost", m.missing)
         m = match.score(job, blocks_text(blocks))

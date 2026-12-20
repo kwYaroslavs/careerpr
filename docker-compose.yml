@@ -1,6 +1,0 @@
-# Optional: local LLM. `docker compose --profile local-llm up`, then LLM_PROVIDER=ollama
-services:
-  ollama:
-    image: ollama/ollama
-    profiles: [local-llm]
-    ports: ["11434:11434"]
