@@ -1,0 +1,61 @@
+{
+  "name": "Иван Петров",
+  "contacts": {
+    "email": "ivan.petrov@example.com",
+    "phone": "+43 660 0000000",
+    "location": "Vienna, Austria",
+    "linkedin": "linkedin.com/in/ivan-petrov",
+    "github": "github.com/ivan-petrov"
+  },
+  "title_variants": ["Senior Software Engineer", "QA Automation Engineer", "AI Agents Engineer"],
+  "years_experience": "10+ years",
+  "theses": [
+    "10+ years of software development across backend, automation and data products.",
+    "Built and shipped LLM-based AI agents with tool use, RAG and evaluation pipelines.",
+    "Designed test automation frameworks and CI/CD quality gates that cut regression time by 60%.",
+    "Led small teams and worked directly with product owners in agile environments."
+  ],
+  "skills": {
+    "Languages": ["Python", "TypeScript", "SQL", "Java"],
+    "Backend": ["FastAPI", "Django", "REST API", "PostgreSQL", "Redis"],
+    "Testing": ["pytest", "Playwright", "Selenium", "API testing", "Test automation"],
+    "AI": ["LLM", "RAG", "AI agents", "LangChain", "Prompt engineering"],
+    "DevOps": ["Docker", "CI/CD", "GitHub Actions", "AWS", "Linux"]
+  },
+  "experience": [
+    {
+      "role": "Senior Software Engineer",
+      "company": "Company A GmbH",
+      "period": "2021 – Present",
+      "location": "Vienna",
+      "bullets": [
+        "Developed backend services in Python/FastAPI for a platform with 200k+ users.",
+        "Introduced automated testing and CI/CD pipelines, raising coverage from 30% to 85%.",
+        "Built an internal AI agent that automated support triage."
+      ]
+    },
+    {
+      "role": "Software Engineer",
+      "company": "Company B Ltd",
+      "period": "2016 – 2021",
+      "location": "Kyiv",
+      "bullets": [
+        "Implemented REST APIs and data pipelines in Python and SQL.",
+        "Created end-to-end UI and API tests with Selenium and pytest."
+      ]
+    }
+  ],
+  "education": [
+    {"degree": "M.Sc. Computer Science", "institution": "National Technical University", "period": "2010 – 2015"}
+  ],
+  "extras": [
+    "Languages: Russian (native), English (C1), German (B1)"
+  ],
+  "settings": {
+    "target_match": 80,
+    "tailoring": "aggressive",
+    "language": "auto",
+    "max_pages": 2,
+    "template": "classic"
+  }
+}

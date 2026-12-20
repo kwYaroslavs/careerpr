@@ -1,14 +1,29 @@
+# python
 __pycache__/
-*.pyc
+*.py[cod]
 .venv/
-.env
+venv/
+*.egg-info/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
-node_modules/
-dist/
-data/
-*.sqlite
+.coverage
+htmlcov/
+
+# секреты и личные данные
+.env
+backend/.env
+data/profile.json
+data/templates/
+
+# сгенерированное
+output/
+logs/
+*.log
 *.db
+backend/data/
+
+# ОС / редакторы
 .DS_Store
-*.egg-info/
+.idea/
+.vscode/

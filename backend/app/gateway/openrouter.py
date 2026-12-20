@@ -22,8 +22,8 @@ def is_free_model(model_id: str) -> bool:
 
 
 def _extract_json(text: str) -> str:
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.S).strip()
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
     if not text.startswith("{") and "{" in text and "}" in text:
         text = text[text.index("{") : text.rindex("}") + 1]
     return text

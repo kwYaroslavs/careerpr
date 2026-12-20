@@ -1,0 +1,20 @@
+{# title: Classic (ATS, одна колонка) #}
+<html><head><style>
+body{font-family:sans-serif;font-size:1em;line-height:1.3;color:#111}
+h1{font-size:2em;margin:0;color:#111}
+.t{font-size:1.15em;color:#333;margin:0 0 2pt 0}
+.c{color:#555;margin:0 0 6pt 0}
+h2{font-size:1.05em;margin:10pt 0 3pt 0;padding-bottom:1pt;border-bottom:1px solid #777;text-transform:uppercase}
+.job{margin:5pt 0 1pt 0}.job b{font-size:1.05em}.meta{color:#555}
+ul{margin:2pt 0 4pt 0;padding-left:14pt}li{margin-bottom:1.5pt}
+p{margin:2pt 0}
+</style></head><body>
+<h1>{{ name }}</h1><p class="t">{{ title }}</p><p class="c">{{ contacts_line }}</p>
+{% if summary %}<h2>{{ labels.summary }}</h2><p>{{ summary }}</p>{% endif %}
+{% if skills %}<h2>{{ labels.skills }}</h2>{% for g in skills %}<p><b>{{ g.group }}:</b> {{ g['items']|join(', ') }}</p>{% endfor %}{% endif %}
+{% if experience %}<h2>{{ labels.experience }}</h2>{% for e in experience %}
+<p class="job"><b>{{ e.role }}</b>, {{ e.company }}<span class="meta"> — {{ e.period }}{% if e.location %}, {{ e.location }}{% endif %}</span></p>
+<ul>{% for b in e.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endfor %}{% endif %}
+{% if education %}<h2>{{ labels.education }}</h2>{% for e in education %}<p><b>{{ e.degree }}</b>, {{ e.institution }} <span class="meta">{{ e.period }}</span></p>{% endfor %}{% endif %}
+{% if extras %}<h2>{{ labels.extras }}</h2><ul>{% for x in extras %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+</body></html>

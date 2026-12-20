@@ -1,135 +1,118 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CareerPR - Vacancy, Proposal & Fact Base Workspace</title>
-    <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CareerPR — резюме под вакансию</title>
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <header>
-        <h1>CareerPR Workspace</h1>
-        <p>Evidence-based AI career workspace — Vacancy, Requirements, Evidence Map & Proposals Review</p>
-    </header>
+<header><h1>CareerPR <span>резюме под вакансию</span></h1>
+  <button class="ghost" id="profileBtn">⚙ Профиль (скилы, тезисы)</button></header>
 
-    <main class="grid-layout">
-        <!-- Column 1: Facts & Vacancy Input -->
-        <div class="column">
-            <section class="card">
-                <h2>Add / Edit Fact</h2>
-                <form id="fact-form">
-                    <div class="form-group">
-                        <label for="fact-id">Fact ID:</label>
-                        <input type="text" id="fact-id" required placeholder="e.g. fact_python_exp">
-                    </div>
-                    <div class="form-group">
-                        <label for="fact-text">Fact Text:</label>
-                        <textarea id="fact-text" required placeholder="Detailed factual claim..."></textarea>
-                    </div>
-                    <div class="form-group">
-                        <label for="fact-category">Category:</label>
-                        <input type="text" id="fact-category" value="experience" placeholder="experience, skill, education...">
-                    </div>
-                    <div class="form-group">
-                        <label for="fact-risk">Risk Tier:</label>
-                        <select id="fact-risk">
-                            <option value="low">Low</option>
-                            <option value="medium">Medium</option>
-                            <option value="high">High</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="fact-verification">Verification Status:</label>
-                        <select id="fact-verification">
-                            <option value="unverified">Unverified</option>
-                            <option value="verified">Verified</option>
-                            <option value="disputed">Disputed</option>
-                            <option value="user_stretch">User Stretch</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="fact-evidence">Evidence Reference:</label>
-                        <input type="text" id="fact-evidence" placeholder="e.g. commit hash, doc ref">
-                    </div>
-                    <button type="submit" id="save-fact-btn">Save Fact</button>
-                </form>
-            </section>
+<div id="toast" class="hidden"></div>
 
-            <section class="card">
-                <h2>Fact Base & Verification Display</h2>
-                <div class="controls">
-                    <button id="refresh-facts-btn">Refresh Facts</button>
-                </div>
-                <div id="facts-container">
-                    <p>Loading facts...</p>
-                </div>
-            </section>
-        </div>
+<div class="layout">
+<main>
+  <!-- 1. VACANCY -->
+  <section class="card">
+    <h2>1 · Вакансия</h2>
+    <textarea id="jd" rows="9" placeholder="Вставьте текст вакансии…"></textarea>
+    <div class="grid">
+      <label>Провайдер ИИ
+        <select id="provider"></select></label>
+      <label>API-ключ <small>(пусто = из .env, не сохраняется)</small>
+        <input id="key" type="password" autocomplete="off"></label>
+      <label>Модель <small>(необязательно)</small><input id="model"></label>
+      <label>Язык резюме
+        <select id="lang"><option value="auto">как в вакансии</option><option value="en">English</option>
+          <option value="ru">Русский</option><option value="de">Deutsch</option></select></label>
+      <label>Целевое совпадение, %
+        <input id="target" type="number" min="0" max="100" value="80"></label>
+      <label>Насколько «приукрашивать»
+        <select id="tailoring"><option value="aggressive">Агрессивно (под вакансию)</option>
+          <option value="moderate">Умеренно</option><option value="strict">Только факты профиля</option></select></label>
+    </div>
+    <label class="check"><input type="checkbox" id="consent"> Согласен отправить текст во внешний ИИ (Gemini / DeepSeek / OpenRouter)</label>
+    <label class="check"><input type="checkbox" id="auto"> <b>Авто-режим:</b> разобрать вакансию → сгенерировать все блоки → дотянуть до целевого % (PDF всё равно только после проверки текста)</label>
+    <div class="row">
+      <button class="big" id="analyzeBtn">▶ Разобрать вакансию</button>
+      <button class="ghost" id="saveSettings" title="Сохранить % / режим / язык в профиль">💾 Сохранить как по умолчанию</button>
+      <span id="jobInfo" class="muted"></span>
+    </div>
+  </section>
 
-        <!-- Column 2: Vacancy, Requirements, Stretch & Proposals -->
-        <div class="column">
-            <section class="card">
-                <h2>1. Vacancy & Requirements</h2>
-                <form id="job-form">
-                    <div class="form-group">
-                        <label for="job-title">Job Title:</label>
-                        <input type="text" id="job-title" required placeholder="e.g. Senior Python Engineer">
-                    </div>
-                    <div class="form-group">
-                        <label for="search-mode">Search Mode:</label>
-                        <select id="search-mode">
-                            <option value="expanded" selected>Expanded (Default)</option>
-                            <option value="strict">Strict</option>
-                            <option value="exploration">Exploration</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="job-company">Company:</label>
-                        <input type="text" id="job-company" required placeholder="e.g. Tech Corp">
-                    </div>
-                    <div class="form-group">
-                        <label for="job-text">Job Description (JD):</label>
-                        <textarea id="job-text" required placeholder="Paste untrusted JD text here..."></textarea>
-                    </div>
-                    <button type="submit" id="create-job-btn">Create Job & Extract Requirements</button>
-                </form>
-                <div id="job-result" class="mt-15"></div>
-                <div id="role-directions-container" class="mt-15"></div>
-                <div id="requirements-container" class="mt-15"></div>
-            </section>
+  <!-- 2. BLOCKS -->
+  <section class="card">
+    <div class="row between"><h2>2 · Блоки резюме</h2>
+      <div class="row">
+        <button class="ghost" id="genEmpty">✨ Сгенерировать пустые</button>
+        <button class="ghost" id="regenAll">↻ Перегенерировать все (кроме ✓)</button>
+        <button class="ghost" id="resetBlocks">Очистить всё</button>
+      </div></div>
+    <p class="muted">Текст блока можно править руками — рендер берёт именно его. ✓ «Утвердить» защищает блок от массовой генерации.</p>
+    <div id="blocks"></div>
+  </section>
 
-            <section class="card">
-                <h2>2. Stretch Panel & Proposals Review</h2>
-                <div class="controls">
-                    <button id="refresh-proposals-btn">Refresh Proposals</button>
-                </div>
-                <div id="stretch-panel" class="stretch-box">
-                    <h3>Stretch Suggestions (Risk R0-R2)</h3>
-                    <div id="stretch-container"><p>No stretch items loaded.</p></div>
-                </div>
-                <div id="proposals-container" class="mt-15">
-                    <p>No proposals loaded.</p>
-                </div>
-            </section>
+  <!-- 3. TEXT REVIEW -->
+  <section class="card">
+    <h2>3 · Проверка текста <small>(так резюме видит бот-фильтр)</small></h2>
+    <pre id="textPreview" class="preview">Заполните блоки…</pre>
+    <ul id="warnings" class="warn"></ul>
+    <label class="check strong"><input type="checkbox" id="reviewed"> Текст проверен — разрешить создание PDF</label>
+  </section>
 
-            <section class="card">
-                <h2>3. Snapshot Export</h2>
-                <form id="snapshot-form">
-                    <div class="form-group">
-                        <label for="snapshot-job-id">Job ID:</label>
-                        <input type="text" id="snapshot-job-id" required placeholder="Job ID for snapshot">
-                    </div>
-                    <div class="form-group">
-                        <label for="snapshot-proposal-id">Proposal ID:</label>
-                        <input type="text" id="snapshot-proposal-id" required placeholder="Approved Proposal ID">
-                    </div>
-                    <button type="submit" id="export-snapshot-btn">Export Ready Snapshot</button>
-                </form>
-                <div id="snapshot-result" class="mt-15"></div>
-            </section>
-        </div>
-    </main>
+  <!-- 4. TEMPLATE + PDF -->
+  <section class="card">
+    <h2>4 · Шаблон и выгрузка</h2>
+    <div id="tplList" class="tpls"></div>
+    <div class="row">
+      <label>Макс. страниц <select id="pages"><option>1</option><option selected>2</option><option>3</option></select></label>
+      <button class="big green" id="pdfBtn" disabled>⬇ Создать PDF</button>
+      <button class="ghost" id="txtBtn">⬇ TXT</button>
+      <button class="ghost" id="expBtn">⬇ Блоки (JSON)</button>
+      <label class="ghost file">⬆ Импорт блоков (JSON)<input type="file" id="impBlocks" accept=".json" hidden></label>
+      <span id="pdfInfo" class="muted"></span>
+    </div>
+    <details><summary>Импорт своего шаблона</summary>
+      <div class="grid">
+        <label>Название<input id="tplName" placeholder="my-template"></label>
+        <label>HTML-файл <input type="file" id="tplFile" accept=".html,.htm"></label>
+      </div>
+      <textarea id="tplHtml" rows="7" placeholder="…или вставьте HTML сюда"></textarea>
+      <label class="check"><input type="checkbox" id="tplAuto"> Авто: ИИ сам расставит плейсхолдеры в моём HTML (иначе — ручной режим: в HTML уже должны быть <code>{{ name }}</code> и т.д.)</label>
+      <div class="row"><button class="ghost" id="tplImport">Импортировать шаблон</button><span id="tplInfo" class="muted"></span></div>
+      <details><summary>Переменные для ручного режима</summary>
+<pre class="preview small">{{ name }} {{ title }} {{ contacts_line }} {{ contacts.email }} {{ summary }}
+{% for g in skills %}{{ g.group }}: {{ g['items']|join(', ') }}{% endfor %}
+{% for e in experience %}{{ e.role }} {{ e.company }} {{ e.period }} {{ e.location }}
+  {% for b in e.bullets %}{{ b }}{% endfor %}{% endfor %}
+{% for e in education %}{{ e.degree }} {{ e.institution }} {{ e.period }}{% endfor %}
+{% for x in extras %}{{ x }}{% endfor %}   {{ labels.summary|skills|experience|education|extras }}
+Метаданные в первой строке: {# title: Мой шаблон; margin: 40 #}
+Только обычный поток: без flex/grid/JS, без больших таблиц на всю страницу.</pre></details>
+    </details>
+  </section>
+</main>
 
-    <script src="app.js"></script>
-</body>
-</html>
+<aside>
+  <div class="card sticky">
+    <h2>Совпадение с вакансией</h2>
+    <div class="meter"><div id="meterFill"></div><div id="meterTarget"></div></div>
+    <div class="big-num"><span id="score">—</span><small>% · цель <span id="targetLbl">80</span>%</small></div>
+    <div class="muted" id="msplit"></div>
+    <h3>Не хватает</h3>
+    <div id="missing" class="chips"><span class="muted">после разбора вакансии</span></div>
+    <div class="row"><button class="ghost" id="boostBtn">🎯 Дотянуть до цели</button></div>
+    <h3>Покрыто</h3><div id="covered" class="chips ok"></div>
+    <div id="trace" class="muted small"></div>
+  </div>
+</aside>
+</div>
+
+<dialog id="profileDlg"><h2>Профиль (JSON)</h2>
+  <p class="muted">Ваши жёсткие данные: тезисы, скилы, опыт, образование, настройки. ИИ только выбирает и переформулирует.</p>
+  <textarea id="profileJson" rows="24"></textarea>
+  <div class="row"><button class="big" id="profileSave">Сохранить</button><button class="ghost" id="profileClose">Закрыть</button></div>
+</dialog>
+<script src="app.js"></script>
+</body></html>

@@ -1,394 +1,250 @@
-document.addEventListener("DOMContentLoaded", () => {
-    const API_BASE = window.CAREERPR_API_BASE || "http://localhost:8000";
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const FMT = {
+  header: "Имя\nДолжность\nemail: …\nphone: …\nlocation: …\nlinkedin: …",
+  summary: "Один абзац, 3–5 предложений",
+  skills: "Группа: навык, навык, навык  (по строке на группу)",
+  exp: "Должность | Компания | Период | Город\n- достижение\n- достижение",
+  education: "Степень | Учебное заведение | Годы",
+  extras: "- строка\n- строка",
+};
+const fmtOf = (k) => (k.startsWith("exp_") ? FMT.exp : FMT[k] || "");
 
-    // 1. Facts Management
-    const factForm = document.getElementById("fact-form");
-    const refreshFactsBtn = document.getElementById("refresh-facts-btn");
-    const factsContainer = document.getElementById("facts-container");
+const S = { jd: "", job: null, blocks: [], match: null, template: "classic", templates: [], busy: new Set(), reviewed: false, blank: [] };
+const DRAFT = "careerpr.draft.v2";
 
-    async function fetchFacts() {
-        factsContainer.innerHTML = "<p>Loading facts...</p>";
-        try {
-            const response = await fetch(`${API_BASE}/facts`);
-            if (!response.ok) {
-                throw new Error(`Failed to load facts: ${response.statusText}`);
-            }
-            const facts = await response.json();
-            renderFacts(facts);
-        } catch (error) {
-            factsContainer.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
-        }
-    }
+// ---------- helpers
+function toast(msg, err = false) {
+  const t = $("toast");
+  t.textContent = msg; t.className = err ? "err" : ""; clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.add("hidden"), err ? 7000 : 2500);
+}
+async function api(path, method = "GET", body) {
+  const r = await fetch("/api" + path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) {
+    let d = r.statusText;
+    try { const j = await r.json(); d = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch (_) {}
+    throw new Error(d);
+  }
+  return r;
+}
+const J = async (p, m, b) => (await api(p, m, b)).json();
+const llm = () => ({ provider: $("provider").value, model: $("model").value.trim(), api_key: $("key").value.trim(), consent: $("consent").checked });
+const target = () => Math.max(0, Math.min(100, +$("target").value || 80));
+const lang = () => ($("lang").value === "auto" ? (S.job && S.job.language) || "en" : $("lang").value);
+function save() {
+  localStorage.setItem(DRAFT, JSON.stringify({ jd: $("jd").value, job: S.job, blocks: S.blocks, blank: S.blank, template: S.template, target: target() }));
+}
+function setReviewed(v) { S.reviewed = v; $("reviewed").checked = v; $("pdfBtn").disabled = !v; }
+const status = (b) => (b.locked ? "locked" : !b.text.trim() ? "empty" : S.blank.includes(b.key) ? "edited" : "generated");
+const STATUS_TXT = { locked: "✓ утверждён", empty: "пусто", edited: "изменён вручную", generated: "сгенерирован" };
 
-    function renderFacts(facts) {
-        if (!facts || facts.length === 0) {
-            factsContainer.innerHTML = "<p>No facts found in Fact Base.</p>";
-            return;
-        }
-
-        factsContainer.innerHTML = "";
-        facts.forEach(fact => {
-            const item = document.createElement("div");
-            item.className = "fact-item";
-            const badgeClass = fact.verification_status || "unverified";
-
-            item.innerHTML = `
-                <div class="fact-header">
-                    <span>${escapeHtml(fact.id)}</span>
-                    <span class="badge ${badgeClass}">${escapeHtml(fact.verification_status)}</span>
-                </div>
-                <div class="fact-body">${escapeHtml(fact.text)}</div>
-                <div class="fact-meta">
-                    Category: ${escapeHtml(fact.category)} | Risk: ${escapeHtml(fact.risk_tier)} | Evidence: ${escapeHtml(fact.evidence_ref || "None")}
-                </div>
-            `;
-            factsContainer.appendChild(item);
-        });
-    }
-
-    factForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const payload = {
-            id: document.getElementById("fact-id").value.trim(),
-            text: document.getElementById("fact-text").value.trim(),
-            category: document.getElementById("fact-category").value.trim(),
-            risk_tier: document.getElementById("fact-risk").value,
-            verification_status: document.getElementById("fact-verification").value,
-            evidence_ref: document.getElementById("fact-evidence").value.trim() || null
-        };
-
-        try {
-            const response = await fetch(`${API_BASE}/facts`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload)
-            });
-
-            if (!response.ok) {
-                const errData = await response.json();
-                throw new Error(errData.detail || response.statusText);
-            }
-
-            alert("Fact successfully created!");
-            factForm.reset();
-            fetchFacts();
-        } catch (error) {
-            alert(`Failed to create fact: ${error.message}`);
-        }
-    });
-
-    refreshFactsBtn.addEventListener("click", fetchFacts);
-
-    // 2. Job & Requirements Management
-    const jobForm = document.getElementById("job-form");
-    const jobResult = document.getElementById("job-result");
-    const requirementsContainer = document.getElementById("requirements-container");
-    const roleDirectionsContainer = document.getElementById("role-directions-container");
-
-    jobForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const title = document.getElementById("job-title").value.trim();
-        const searchMode = document.getElementById("search-mode").value;
-        const company = document.getElementById("job-company").value.trim();
-        const description = document.getElementById("job-text").value.trim();
-
-        jobResult.innerHTML = "<p>Creating job, discovering roles, and extracting requirements...</p>";
-        requirementsContainer.innerHTML = "";
-        roleDirectionsContainer.innerHTML = "";
-
-        try {
-            // Create Job
-            const jobRes = await fetch(`${API_BASE}/jobs`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ title, company, description })
-            });
-
-            if (!jobRes.ok) {
-                const errData = await jobRes.json();
-                throw new Error(errData.detail || jobRes.statusText);
-            }
-
-            const job = await jobRes.json();
-            jobResult.innerHTML = `<p style="color: green;">Job created! ID: <strong>${escapeHtml(job.id)}</strong> (Mode: ${escapeHtml(searchMode)})</p>`;
-            
-            // Auto fill snapshot job ID
-            document.getElementById("snapshot-job-id").value = job.id;
-
-            // Fetch facts first, then suggest roles and analyze gaps
-            const factsRes = await fetch(`${API_BASE}/facts`);
-            let facts = [];
-            if (factsRes.ok) {
-                facts = await factsRes.json();
-            }
-
-            // Extract / Batch requirements
-            const reqRes = await fetch(`${API_BASE}/requirements/batch`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ job_id: job.id, jd_text: description })
-            });
-
-            if (!reqRes.ok) {
-                throw new Error("Failed to extract requirements");
-            }
-
-            const requirements = await reqRes.json();
-            renderRequirements(requirements);
-
-            // Fetch Role Suggestions
-            try {
-                const rolesRes = await fetch(`${API_BASE}/career/roles`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ facts: facts, search_mode: searchMode, run_id: job.id })
-                });
-                if (rolesRes.ok) {
-                    const rolesData = await rolesRes.json();
-                    renderRoleSuggestions(rolesData);
-                } else {
-                    roleDirectionsContainer.innerHTML = "<p>Could not fetch role suggestions.</p>";
-                }
-            } catch (err) {
-                roleDirectionsContainer.innerHTML = `<p style="color: red;">Role suggestions error: ${escapeHtml(err.message)}</p>`;
-            }
-
-            // Analyze Gaps
-            try {
-                const gapsRes = await fetch(`${API_BASE}/career/gaps`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ job_id: job.id, requirements: requirements, facts: facts })
-                });
-                if (gapsRes.ok) {
-                    const gapsData = await gapsRes.json();
-                    renderGapsAnalysis(gapsData);
-                }
-            } catch (err) {
-                console.error("Gaps analysis error:", err);
-            }
-
-            fetchProposals();
-        } catch (error) {
-            jobResult.innerHTML = `<p style="color: red;">Error: ${escapeHtml(error.message)}</p>`;
-        }
-    });
-
-    function renderRoleSuggestions(rolesData) {
-        let html = `<h4>Role Directions & Match Analysis:</h4>`;
-        const suggestions = rolesData.suggestions || rolesData.roles || [];
-        if (suggestions.length === 0) {
-            html += `<p>No role suggestions found.</p>`;
-        } else {
-            suggestions.forEach(role => {
-                const badgeClass = role.match_category || "direct";
-                html += `
-                    <div class="role-direction-item">
-                        <strong>Role:</strong> ${escapeHtml(role.title || role.role_title)}<br>
-                        <strong>Match Category:</strong> <span class="badge ${badgeClass}">${escapeHtml(badgeClass)}</span><br>
-                        <strong>Why:</strong> ${escapeHtml(role.why || role.rationale || "Taxonomy aligned")}<br>
-                        <small>Supporting Facts: ${role.supporting_fact_ids ? escapeHtml(JSON.stringify(role.supporting_fact_ids)) : "None"}</small>
-                    </div>
-                `;
-            });
-        }
-        roleDirectionsContainer.innerHTML = html;
-    }
-
-    function renderGapsAnalysis(gapsData) {
-        let html = `<h4>Gaps & Clarification Questions:</h4>`;
-        const questions = gapsData.clarification_questions || [];
-        if (questions.length === 0) {
-            html += `<p>No clarification questions / gaps identified.</p>`;
-        } else {
-            questions.forEach(q => {
-                html += `
-                    <div class="requirement-item" style="border-left: 4px solid #f59e0b;">
-                        <strong>Clarification Question (${escapeHtml(q.question_id)}):</strong><br>
-                        <span>${escapeHtml(q.question_text)}</span><br>
-                        <small>Requirement ID: ${escapeHtml(q.requirement_id)} | Suggested Fact ID: ${escapeHtml(q.suggested_fact_id)}</small>
-                    </div>
-                `;
-            });
-        }
-        roleDirectionsContainer.innerHTML += html;
-    }
-
-    function renderRequirements(reqs) {
-        if (!reqs || reqs.length === 0) {
-            requirementsContainer.innerHTML = "<p>No requirements extracted.</p>";
-            return;
-        }
-
-        let html = "<h4>Extracted Requirements & Evidence Map:</h4>";
-        reqs.forEach(req => {
-            const matchCat = req.match_category || "direct";
-            html += `
-                <div class="requirement-item">
-                    <strong>${escapeHtml(req.req_id)}</strong> (${escapeHtml(req.category)} - Match: <span class="badge ${matchCat}">${escapeHtml(matchCat)}</span>)<br>
-                    <span>${escapeHtml(req.requirement_text)}</span><br>
-                    <small>Evidence IDs: ${req.matched_fact_ids ? escapeHtml(JSON.stringify(req.matched_fact_ids)) : "None"}</small>
-                </div>
-            `;
-        });
-        requirementsContainer.innerHTML = html;
-    }
-
-    // 3. Proposals & Stretch Panel Review
-    const refreshProposalsBtn = document.getElementById("refresh-proposals-btn");
-    const proposalsContainer = document.getElementById("proposals-container");
-    const stretchContainer = document.getElementById("stretch-container");
-
-    async function fetchProposals() {
-        proposalsContainer.innerHTML = "<p>Loading proposals...</p>";
-        stretchContainer.innerHTML = "<p>Loading stretch items...</p>";
-        try {
-            const response = await fetch(`${API_BASE}/proposals`);
-            if (!response.ok) {
-                throw new Error("Failed to load proposals");
-            }
-            const proposals = await response.json();
-            renderProposals(proposals);
-        } catch (error) {
-            proposalsContainer.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
-            stretchContainer.innerHTML = `<p style="color: red;">Error loading stretch items</p>`;
-        }
-    }
-
-    function renderProposals(proposals) {
-        if (!proposals || proposals.length === 0) {
-            proposalsContainer.innerHTML = "<p>No proposals found.</p>";
-            stretchContainer.innerHTML = "<p>No stretch items found.</p>";
-            return;
-        }
-
-        proposalsContainer.innerHTML = "";
-        stretchContainer.innerHTML = "";
-
-        let stretchCount = 0;
-
-        proposals.forEach(prop => {
-            const item = document.createElement("div");
-            item.className = "proposal-item";
-            const statusBadge = prop.status || "proposed";
-
-            item.innerHTML = `
-                <div class="fact-header">
-                    <span>Proposal: ${escapeHtml(prop.proposal_id)} (Job: ${escapeHtml(prop.job_id)})</span>
-                    <span class="badge ${statusBadge}">${escapeHtml(prop.status)}</span>
-                </div>
-                <div class="proposal-body">
-                    <strong>Target:</strong> ${escapeHtml(prop.target)}<br>
-                    <strong>Original:</strong> ${escapeHtml(prop.original_text || "N/A")}<br>
-                    <strong>Proposed:</strong> ${escapeHtml(prop.proposed_text)}<br>
-                    <small>Rationale: ${escapeHtml(prop.rationale)} | Risk: ${escapeHtml(prop.risk_level)} | Is Stretch: ${prop.is_stretch ? "Yes" : "No"}</small>
-                </div>
-                <div class="controls mt-15">
-                    <button onclick="updateProposalStatus('${prop.proposal_id}', 'approved', ${prop.is_stretch})">Approve</button>
-                    <button style="background-color: #dc2626;" onclick="updateProposalStatus('${prop.proposal_id}', 'rejected', ${prop.is_stretch})">Reject</button>
-                </div>
-            `;
-            proposalsContainer.appendChild(item);
-
-            // Stretch Panel filter
-            if (prop.is_stretch) {
-                stretchCount++;
-                const stretchItem = document.createElement("div");
-                stretchItem.className = "fact-item";
-                stretchItem.innerHTML = `
-                    <div class="fact-header">
-                        <span>Stretch Item (${escapeHtml(prop.risk_level)})</span>
-                        <span class="badge user_stretch">Stretch</span>
-                    </div>
-                    <div class="fact-body">${escapeHtml(prop.proposed_text)}</div>
-                    <div class="controls mt-15">
-                        <button onclick="updateProposalStatus('${prop.proposal_id}', 'approved', true)">Accept Stretch</button>
-                        <button style="background-color: #dc2626;" onclick="updateProposalStatus('${prop.proposal_id}', 'rejected', true)">Reject Stretch</button>
-                    </div>
-                `;
-                stretchContainer.appendChild(stretchItem);
-            }
-        });
-
-        if (stretchCount === 0) {
-            stretchContainer.innerHTML = "<p>No stretch suggestions with risk labels R0-R2 requiring review.</p>";
-        }
-
-        // Auto fill snapshot proposal ID if available
-        if (proposals.length > 0) {
-            document.getElementById("snapshot-proposal-id").value = proposals[0].proposal_id;
-        }
-    }
-
-    window.updateProposalStatus = async function(proposalId, status, isStretch) {
-        try {
-            const response = await fetch(`${API_BASE}/proposals/${proposalId}/status`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ status, actor: "user", is_stretch: isStretch })
-            });
-
-            if (!response.ok) {
-                const errData = await response.json();
-                throw new Error(errData.detail || "Failed to update proposal status");
-            }
-
-            alert(`Proposal ${proposalId} status updated to ${status}`);
-            fetchProposals();
-        } catch (error) {
-            alert(`Error: ${error.message}`);
-        }
-    };
-
-    refreshProposalsBtn.addEventListener("click", fetchProposals);
-
-    // 4. Snapshot Export
-    const snapshotForm = document.getElementById("snapshot-form");
-    const snapshotResult = document.getElementById("snapshot-result");
-
-    snapshotForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const jobId = document.getElementById("snapshot-job-id").value.trim();
-        const proposalId = document.getElementById("snapshot-proposal-id").value.trim();
-
-        snapshotResult.innerHTML = "<p>Exporting ready snapshot...</p>";
-
-        try {
-            const response = await fetch(`${API_BASE}/applications/snapshots`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ job_id: jobId, proposal_id: proposalId })
-            });
-
-            if (!response.ok) {
-                const errData = await response.json();
-                throw new Error(errData.detail || "Failed to export snapshot");
-            }
-
-            const snapshot = await response.json();
-            snapshotResult.innerHTML = `
-                <div style="background: #d1fae5; padding: 10px; border-radius: 4px; color: #065f46;">
-                    <strong>Snapshot Exported Successfully!</strong><br>
-                    Content Hash: <code>${escapeHtml(snapshot.content_hash)}</code><br>
-                    Generated At: ${escapeHtml(snapshot.generated_at)}
-                </div>
-            `;
-        } catch (error) {
-            snapshotResult.innerHTML = `<p style="color: red;">Error: ${escapeHtml(error.message)}</p>`;
-        }
-    });
-
-    function escapeHtml(str) {
-        if (!str) return "";
-        return String(str)
-            .replace(/&/g, "&")
-            .replace(/</g, "<")
-            .replace(/>/g, ">")
-            .replace(/"/g, """)
-            .replace(/'/g, "&#039;");
-    }
-
-    // Initial loads
-    fetchFacts();
-    fetchProposals();
+// ---------- blocks UI
+function renderBlocks() {
+  $("blocks").innerHTML = S.blocks.map((b) => {
+    const st = status(b), busy = S.busy.has(b.key);
+    return `<div class="block ${b.locked ? "locked" : ""} ${busy ? "busy" : ""}" data-k="${b.key}">
+      <div class="head"><b>${esc(b.title)}</b><span class="chip s-${st}">${busy ? "…работаю" : STATUS_TXT[st]}</span></div>
+      <textarea rows="${Math.max(3, Math.min(14, b.text.split("\n").length + 1))}" data-edit placeholder="${esc(fmtOf(b.key))}">${esc(b.text)}</textarea>
+      <div class="acts">
+        <input data-instr placeholder="Инструкция для ИИ (необязательно): напр. «упор на тестирование»">
+        <button class="ghost" data-act="generate" title="Создать с нуля">↻ Заново</button>
+        <button class="ghost" data-act="extend" title="Оставить текст и добавить новое">＋ Догенерировать</button>
+        <button class="ghost" data-act="rewrite" title="Переписать по инструкции">✎ Переписать</button>
+        <button class="ghost" data-act="lock">${b.locked ? "Снять ✓" : "✓ Утвердить"}</button>
+        <button class="ghost" data-act="clear">Очистить</button>
+      </div></div>`;
+  }).join("");
+}
+$("blocks").addEventListener("input", (e) => {
+  if (!e.target.matches("[data-edit]")) return;
+  const k = e.target.closest(".block").dataset.k, b = S.blocks.find((x) => x.key === k);
+  b.text = e.target.value;
+  if (!S.blank.includes(k)) S.blank.push(k);
+  const chip = e.target.closest(".block").querySelector(".chip");
+  chip.className = "chip s-edited"; chip.textContent = STATUS_TXT.edited;
+  setReviewed(false); onChange();
 });
+$("blocks").addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-act]"); if (!btn) return;
+  const card = btn.closest(".block"), k = card.dataset.k, b = S.blocks.find((x) => x.key === k);
+  const act = btn.dataset.act;
+  if (act === "lock") { b.locked = !b.locked; renderBlocks(); return save(); }
+  if (act === "clear") { b.text = ""; S.blank = S.blank.filter((x) => x !== k); renderBlocks(); return onChange(); }
+  const instr = card.querySelector("[data-instr]").value.trim();
+  if (act === "rewrite" && !instr) return toast("Для «Переписать» напишите инструкцию", true);
+  await genBlock(k, act, instr);
+});
+
+async function genBlock(key, mode, instruction = "") {
+  if (!S.job) return toast("Сначала разберите вакансию", true);
+  S.busy.add(key); renderBlocks();
+  try {
+    const r = await J("/blocks/generate", "POST", { jd: $("jd").value, job: S.job, blocks: S.blocks, key, mode, instruction, target: target(), llm: llm() });
+    S.blocks.find((b) => b.key === key).text = r.text;
+    S.blank = S.blank.filter((x) => x !== key);
+    showMatch(r.match); trace(r.trace); setReviewed(false);
+  } catch (e) { toast(e.message, true); }
+  S.busy.delete(key); renderBlocks(); onChange(true);
+}
+
+// ---------- vacancy / generate all
+async function analyze() {
+  const jd = $("jd").value.trim();
+  if (jd.length < 20) return toast("Вставьте текст вакансии", true);
+  $("analyzeBtn").disabled = true; $("jobInfo").textContent = "анализ…";
+  try {
+    const r = await J("/analyze", "POST", { jd, llm: llm() });
+    S.job = r.job; trace(r.trace);
+    r.warnings.forEach((w) => toast(w, true));
+    $("jobInfo").textContent = `${S.job.title || "вакансия"} · must: ${S.job.must.length}, nice: ${S.job.nice.length} · язык: ${S.job.language}`;
+    await refreshMatch(); save();
+    if ($("auto").checked) await genAll(false);
+  } catch (e) { toast(e.message, true); $("jobInfo").textContent = ""; }
+  $("analyzeBtn").disabled = false;
+}
+async function genAll(overwrite) {
+  if (!S.job) return toast("Сначала разберите вакансию", true);
+  const all = ["genEmpty", "regenAll", "boostBtn"]; all.forEach((i) => ($(i).disabled = true));
+  toast("Генерирую блоки…");
+  try {
+    const r = await J("/blocks/generate-all", "POST", { jd: $("jd").value, job: S.job, blocks: S.blocks, target: target(), overwrite, boost_rounds: 2, llm: llm() });
+    S.blocks = r.blocks;
+    if (overwrite) S.blank = [];
+    showMatch(r.match); trace(r.trace); setReviewed(false);
+    r.log.forEach((l) => toast(l, true));
+    renderBlocks(); await refreshText(); save();
+    toast(r.match.score >= target() ? `Готово: совпадение ${r.match.score}%` : `Совпадение ${r.match.score}% (< ${target()}%) — дотяните вручную или повторите`, r.match.score < target());
+  } catch (e) { toast(e.message, true); }
+  all.forEach((i) => ($(i).disabled = false));
+}
+
+// ---------- match panel
+function showMatch(m) {
+  S.match = m; const t = target();
+  $("score").textContent = m.score; $("targetLbl").textContent = t;
+  $("meterFill").style.width = m.score + "%"; $("meterFill").style.background = m.score >= t ? "var(--ok)" : m.score >= t - 15 ? "var(--warn)" : "var(--bad)";
+  $("meterTarget").style.left = t + "%";
+  $("msplit").textContent = `must ${m.must_score}% · nice ${m.nice_score}%`;
+  $("missing").innerHTML = m.missing.length ? m.missing.map((x) => `<span data-term="${esc(x)}" title="Клик — добавить в навыки">${esc(x)}</span>`).join("") : '<span class="muted" style="border:0">всё покрыто 🎉</span>';
+  $("covered").innerHTML = m.covered.map((x) => `<span>${esc(x)}</span>`).join("");
+}
+async function refreshMatch() {
+  if (!S.job) return;
+  try { showMatch(await J("/match", "POST", { job: S.job, blocks: S.blocks, target: target() })); } catch (e) { toast(e.message, true); }
+}
+$("missing").addEventListener("click", (e) => {
+  const term = e.target.dataset.term; if (!term) return;
+  const sk = S.blocks.find((b) => b.key === "skills"); if (!sk) return;
+  const lines = sk.text.split("\n").filter(Boolean);
+  if (lines.length) lines[lines.length - 1] += ", " + term; else lines.push("Skills: " + term);
+  sk.text = lines.join("\n"); if (!S.blank.includes("skills")) S.blank.push("skills");
+  renderBlocks(); onChange();
+});
+function trace(t) { $("trace").textContent = t && t.length ? "ИИ-вызовов: " + t.length + " · " + t.reduce((a, x) => a + x.ms, 0) + " мс" : ""; }
+
+// ---------- text review
+let timer;
+function onChange(now) {
+  save(); clearTimeout(timer);
+  timer = setTimeout(async () => { await refreshMatch(); await refreshText(); }, now ? 0 : 450);
+}
+async function refreshText() {
+  try {
+    const r = await J("/preview-text", "POST", { blocks: S.blocks, lang: lang() });
+    $("textPreview").textContent = S.blocks.some((b) => b.text.trim()) ? r.text : "Заполните блоки…";
+    $("warnings").innerHTML = r.warnings.map((w) => `<li>${esc(w)}</li>`).join("");
+  } catch (e) { toast(e.message, true); }
+}
+$("reviewed").addEventListener("change", (e) => setReviewed(e.target.checked));
+
+// ---------- templates + pdf
+function renderTpls() {
+  $("tplList").innerHTML = S.templates.map((t) => `<div class="tpl ${t.id === S.template ? "sel" : ""}" data-id="${t.id}">
+    ${t.builtin ? "" : '<span class="del" data-del title="Удалить">✕</span>'}<b>${esc(t.title)}</b><small>${t.builtin ? "встроенный" : "мой · " + esc(t.id)}</small></div>`).join("");
+}
+$("tplList").addEventListener("click", async (e) => {
+  const card = e.target.closest(".tpl"); if (!card) return;
+  if (e.target.matches("[data-del]")) {
+    try { S.templates = (await J("/templates/" + card.dataset.id, "DELETE")).templates; if (!S.templates.some((t) => t.id === S.template)) S.template = "classic"; renderTpls(); } catch (err) { toast(err.message, true); }
+    return;
+  }
+  S.template = card.dataset.id; renderTpls(); save();
+});
+function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+const fname = () => (($("textPreview").textContent.split("\n")[0] || "cv").trim().replace(/\s+/g, "_") || "cv");
+$("pdfBtn").addEventListener("click", async () => {
+  try {
+    const r = await api("/render/pdf", "POST", { blocks: S.blocks, template: S.template, lang: lang(), max_pages: +$("pages").value, text_reviewed: S.reviewed });
+    download(await r.blob(), fname() + ".pdf");
+    $("pdfInfo").textContent = "страниц: " + r.headers.get("X-Pages");
+  } catch (e) { toast(e.message, true); }
+});
+$("txtBtn").addEventListener("click", () => download(new Blob([$("textPreview").textContent], { type: "text/plain" }), fname() + ".txt"));
+$("expBtn").addEventListener("click", () => download(new Blob([JSON.stringify({ job: S.job, blocks: S.blocks }, null, 2)], { type: "application/json" }), "cv-blocks.json"));
+$("impBlocks").addEventListener("change", async (e) => {
+  try {
+    const j = JSON.parse(await e.target.files[0].text());
+    if (!Array.isArray(j.blocks)) throw new Error("нет поля blocks");
+    S.blocks = j.blocks; if (j.job) S.job = j.job; S.blank = S.blocks.filter((b) => b.text).map((b) => b.key);
+    setReviewed(false); renderBlocks(); onChange(true); toast("Блоки импортированы");
+  } catch (err) { toast("Не удалось импортировать: " + err.message, true); }
+  e.target.value = "";
+});
+$("tplFile").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  $("tplHtml").value = await f.text(); if (!$("tplName").value) $("tplName").value = f.name.replace(/\.[^.]+$/, "");
+});
+$("tplImport").addEventListener("click", async () => {
+  try {
+    const r = await J("/templates/import", "POST", { name: $("tplName").value || "my-template", html: $("tplHtml").value, auto: $("tplAuto").checked, llm: llm() });
+    S.templates = r.templates; S.template = r.id; renderTpls(); save();
+    $("tplInfo").textContent = "✓ добавлен: " + r.id + (r.notes ? " · " + r.notes : "");
+  } catch (e) { toast(e.message, true); }
+});
+
+// ---------- settings / profile / misc
+$("saveSettings").addEventListener("click", async () => {
+  try {
+    await J("/settings", "PUT", { target_match: target(), tailoring: $("tailoring").value, language: $("lang").value, max_pages: +$("pages").value, template: S.template });
+    toast("Сохранено в профиль");
+  } catch (e) { toast(e.message, true); }
+});
+$("profileBtn").addEventListener("click", async () => { $("profileJson").value = JSON.stringify(await J("/profile"), null, 2); $("profileDlg").showModal(); });
+$("profileClose").addEventListener("click", () => $("profileDlg").close());
+$("profileSave").addEventListener("click", async () => {
+  try {
+    const r = await J("/profile", "PUT", JSON.parse($("profileJson").value));
+    toast("Профиль сохранён"); $("profileDlg").close();
+    if (S.blocks.every((b) => !b.text.trim())) { S.blocks = r.blocks; renderBlocks(); }
+  } catch (e) { toast(e.message, true); }
+});
+$("analyzeBtn").addEventListener("click", analyze);
+$("genEmpty").addEventListener("click", () => genAll(false));
+$("regenAll").addEventListener("click", () => confirm("Перегенерировать все блоки, кроме утверждённых ✓? Ручные правки в них пропадут.") && genAll(true));
+$("boostBtn").addEventListener("click", () => genAll(false));
+$("resetBlocks").addEventListener("click", async () => {
+  if (!confirm("Очистить все блоки?")) return;
+  S.blocks = (await J("/config")).blocks; S.blank = []; setReviewed(false); renderBlocks(); onChange(true);
+});
+$("target").addEventListener("input", () => { showMatch(S.match || { score: 0, must_score: 0, nice_score: 0, missing: [], covered: [] }); save(); refreshMatch(); });
+$("lang").addEventListener("change", () => { refreshText(); setReviewed(false); });
+$("jd").addEventListener("input", save);
+
+// ---------- init
+(async function init() {
+  try {
+    const cfg = await J("/config");
+    $("provider").innerHTML = Object.entries(cfg.providers.providers).map(([k, v]) => `<option value="${k}">${k}${v.ready ? "" : " (нет ключа в .env)"} — ${esc(v.model)}</option>`).join("");
+    $("provider").value = cfg.providers.default;
+    const st = cfg.settings; $("target").value = st.target_match; $("tailoring").value = st.tailoring; $("lang").value = st.language; $("pages").value = st.max_pages;
+    S.templates = cfg.templates; S.template = st.template; S.blocks = cfg.blocks;
+    const d = JSON.parse(localStorage.getItem(DRAFT) || "null");
+    if (d) { $("jd").value = d.jd || ""; S.job = d.job; if (d.blocks && d.blocks.length) S.blocks = d.blocks; if (d.template) S.template = d.template; if (d.target) $("target").value = d.target; S.blank = d.blank || []; }
+    if (!S.templates.some((t) => t.id === S.template)) S.template = "classic";
+    renderBlocks(); renderTpls(); setReviewed(false);
+    if (S.job) $("jobInfo").textContent = `${S.job.title || "вакансия"} · must: ${S.job.must.length}, nice: ${S.job.nice.length}`;
+    await refreshMatch(); await refreshText(); $("targetLbl").textContent = target(); $("meterTarget").style.left = target() + "%";
+  } catch (e) { toast("Бэкенд недоступен: " + e.message, true); }
+})();

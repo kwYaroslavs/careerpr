@@ -1,0 +1,19 @@
+{# title: Elegant (serif, по центру); margin: 46 #}
+<html><head><style>
+body{font-family:serif;font-size:1.02em;line-height:1.32;color:#1a1a1a}
+h1{font-size:2.3em;margin:0;text-align:center;color:#2b2b2b}
+.t{font-size:1.15em;text-align:center;color:#8a5a2b;margin:1pt 0}
+.c{text-align:center;color:#555;margin:0 0 8pt 0;font-size:0.92em}
+h2{font-size:1em;margin:12pt 0 4pt 0;color:#8a5a2b;text-transform:uppercase;border-bottom:1px solid #c9b8a3;padding-bottom:1pt}
+p{margin:2pt 0}.job{margin:6pt 0 1pt 0}.meta{color:#666;font-style:italic}
+ul{margin:2pt 0 4pt 0;padding-left:15pt}li{margin-bottom:1.5pt}
+</style></head><body>
+<h1>{{ name }}</h1><p class="t">{{ title }}</p><p class="c">{{ contacts_line }}</p>
+{% if summary %}<h2>{{ labels.summary }}</h2><p>{{ summary }}</p>{% endif %}
+{% if skills %}<h2>{{ labels.skills }}</h2>{% for g in skills %}<p><b>{{ g.group }}:</b> {{ g['items']|join(', ') }}</p>{% endfor %}{% endif %}
+{% if experience %}<h2>{{ labels.experience }}</h2>{% for e in experience %}
+<p class="job"><b>{{ e.role }}</b>, {{ e.company }} <span class="meta">{{ e.period }}{% if e.location %}, {{ e.location }}{% endif %}</span></p>
+<ul>{% for b in e.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endfor %}{% endif %}
+{% if education %}<h2>{{ labels.education }}</h2>{% for e in education %}<p><b>{{ e.degree }}</b>, {{ e.institution }} <span class="meta">{{ e.period }}</span></p>{% endfor %}{% endif %}
+{% if extras %}<h2>{{ labels.extras }}</h2><ul>{% for x in extras %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+</body></html>
