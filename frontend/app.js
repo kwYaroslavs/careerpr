@@ -232,6 +232,43 @@ $("target").addEventListener("input", () => { showMatch(S.match || { score: 0, m
 $("lang").addEventListener("change", () => { refreshText(); setReviewed(false); });
 $("jd").addEventListener("input", save);
 
+// ---------- sample vacancies (for testing)
+const SAMPLES = [
+  `Senior QA Automation Engineer
+Company: Acme Cloud GmbH, Vienna (hybrid)
+We are looking for a Senior QA Automation Engineer to own quality of our web platform.
+Requirements:
+- 5+ years of experience in test automation
+- Python, pytest, Playwright or Selenium
+- REST API testing (Postman, requests), CI/CD (GitHub Actions or GitLab CI), Docker
+- Experience with test strategy, regression and performance testing (k6 or JMeter)
+Nice to have: Kubernetes, AWS, LLM / AI application testing, BDD (Cucumber)
+Responsibilities: build and maintain automation frameworks, integrate tests into CI/CD, mentor the team.`,
+  `AI Agents Engineer (LLM)
+Remote, EU. We build autonomous AI agents for customer support.
+Requirements:
+- 4+ years of software engineering, strong Python and FastAPI
+- Hands-on with LLM, RAG, LangChain or LangGraph, prompt engineering, tool calling
+- Vector databases (pgvector, Qdrant), PostgreSQL, Redis
+- Evaluation of LLM applications, monitoring, Docker, AWS
+Nice to have: TypeScript, Kubernetes, MLOps, fine-tuning.
+You will design, ship and evaluate AI agents in production.`,
+  `Senior Python Backend Developer
+Berlin / remote. Fintech scale-up, 200+ engineers.
+Требования:
+- 7+ лет опыта разработки на Python (FastAPI, Django)
+- PostgreSQL, Redis, Kafka, REST API, микросервисы
+- Docker, Kubernetes, CI/CD, AWS
+- Покрытие кода тестами (pytest), code review, agile/scrum
+Будет плюсом: GraphQL, Terraform, Elasticsearch, опыт с LLM.`,
+];
+let sampleIdx = 0;
+$("sampleBtn").addEventListener("click", () => {
+  $("jd").value = SAMPLES[sampleIdx++ % SAMPLES.length];
+  S.job = null; $("jobInfo").textContent = "тестовая вакансия подставлена — нажмите «Разобрать вакансию»";
+  setReviewed(false); save();
+});
+
 // ---------- init
 (async function init() {
   try {
