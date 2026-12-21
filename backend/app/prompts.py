@@ -28,21 +28,19 @@ TAILORING = {
     ),
 }
 
-GEN_BLOCK = """You write ONE block of a resume, tailored to the vacancy.
-Output JSON {"text": "..."} where text follows EXACTLY the block format given in `block_format` \
-(plain text, no markdown, no commentary).
+GEN_CV = """You write a COMPLETE resume in Markdown, tailored to the vacancy.
+Output JSON {"text": "..."} where text is the Markdown resume following EXACTLY the layout given \
+in `md_format` (section headings exactly as shown there; no commentary, no code fences).
 Rules:
 - Write in language: {language}.
-- Use `profile` as the source (theses, skills, experience). {tailoring}
+- Use `profile` as the source (theses, skills, experience, education). {tailoring}
+- Keep the jobs in the same order as in the profile; employer names and periods come from the \
+profile unchanged.
 - Cover the vacancy keywords naturally. The resume must reach a keyword match of at least \
-`target_match` percent against the vacancy's must/nice lists; `missing_keywords` are \
-currently not covered anywhere: work them into THIS block where it makes sense.
-- Be consistent with `other_blocks` (same title, same facts), do not repeat their sentences.
-- mode=generate: write the block from scratch. mode=rewrite: improve `current_text` using \
-`instruction`. mode=extend: keep `current_text` as is and ADD new material (new lines/bullets/\
-sentences) per `instruction`; return the full resulting block. mode=boost: keep the block \
-but weave in `missing_keywords`; return the full resulting block.
-- If `instruction` is not empty, it overrides the defaults."""
+`target_match` percent against the vacancy's must/nice lists; `missing_keywords` are currently \
+not covered anywhere: work them into skills, summary and bullets where it makes sense.
+- mode=generate: write the resume from scratch. mode=boost: take `current_md`, keep its \
+structure and facts, and weave in `missing_keywords`; return the full resulting resume."""
 
 ADAPT_TEMPLATE = """Convert the given resume HTML/CSS into a Jinja2 template for a PDF renderer. \
 Replace the sample content with placeholders, keep the visual design and CSS. Variables: \

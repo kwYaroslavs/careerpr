@@ -134,15 +134,8 @@ class JobAnalysis(BaseModel):
     responsibilities: list[str] = Field(default_factory=list)
 
 
-class Block(BaseModel):
-    key: str  # header | summary | skills | exp_0.. | education | extras
-    title: str
-    text: str = ""
-    locked: bool = False  # locked = "approved": bulk generation never touches it
-
-
-class BlockOut(BaseModel):
-    text: str
+class CvOut(BaseModel):
+    text: str  # the resume in Markdown
 
 
 class TemplateOut(BaseModel):

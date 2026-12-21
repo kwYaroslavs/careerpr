@@ -1,4 +1,4 @@
-"""Blocks -> document -> plain text (ATS view) / HTML template -> PDF."""
+"""Parsed CV document -> HTML template -> PDF."""
 
 import io
 import re
@@ -7,77 +7,8 @@ from typing import Any
 import pymupdf
 from jinja2.sandbox import SandboxedEnvironment
 
-from app.models import Block
-from app.prompts import LABELS
-from app.textfmt import parse_education, parse_exp, parse_extras, parse_header, parse_skills
-
 _ENV = SandboxedEnvironment(autoescape=True)
 _META = re.compile(r"\{#\s*(.*?)\s*#\}", re.DOTALL)
-
-
-def build_document(blocks: list[Block], lang: str = "en") -> tuple[dict[str, Any], list[str]]:
-    """Parse the text of every block into one structure. Returns (doc, warnings)."""
-    by = {b.key: b.text for b in blocks}
-    hdr = parse_header(by.get("header", ""))
-    exp = [parse_exp(b.text) for b in blocks if b.key.startswith("exp_") and b.text.strip()]
-    contacts = hdr["contacts"]
-    doc = {
-        "name": hdr["name"],
-        "title": hdr["title"],
-        "contacts": contacts,
-        "contacts_line": "  ·  ".join(v for v in contacts.values() if v),
-        "summary": by.get("summary", "").strip(),
-        "skills": parse_skills(by.get("skills", "")),
-        "experience": exp,
-        "education": parse_education(by.get("education", "")),
-        "extras": parse_extras(by.get("extras", "")),
-        "labels": LABELS.get(lang, LABELS["en"]),
-    }
-    warn = []
-    if not doc["name"]:
-        warn.append("Шапка: не заполнено имя (первая строка).")
-    if not doc["skills"]:
-        warn.append("Блок навыков пуст.")
-    if not exp:
-        warn.append("Нет ни одного блока опыта.")
-    for e in exp:
-        if not e["bullets"]:
-            warn.append(f"Опыт «{e['company']}»: нет пунктов (строки с «- »).")
-        if not e["company"]:
-            warn.append("Опыт: первая строка должна быть «Должность | Компания | Период | Город».")
-    return doc, warn
-
-
-def to_text(doc: dict[str, Any]) -> str:
-    """Plain text exactly as an ATS parser would see it."""
-    L = doc["labels"]
-    out = [doc["name"], doc["title"], doc["contacts_line"], ""]
-    if doc["summary"]:
-        out += [L["summary"].upper(), doc["summary"], ""]
-    if doc["skills"]:
-        out += [L["skills"].upper()] + [
-            f"{g['group']}: {', '.join(g['items'])}" for g in doc["skills"]
-        ]
-        out.append("")
-    if doc["experience"]:
-        out.append(L["experience"].upper())
-        for e in doc["experience"]:
-            out.append(
-                " | ".join(x for x in (e["role"], e["company"], e["period"], e["location"]) if x)
-            )
-            out += [f"- {b}" for b in e["bullets"]] + [""]
-    if doc["education"]:
-        out += (
-            [L["education"].upper()]
-            + [
-                " | ".join(x for x in (e["degree"], e["institution"], e["period"]) if x)
-                for e in doc["education"]
-            ]
-            + [""]
-        )
-    if doc["extras"]:
-        out += [L["extras"].upper()] + [f"- {x}" for x in doc["extras"]]
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip() + "\n"
 
 
 def template_meta(src: str) -> dict[str, str]:

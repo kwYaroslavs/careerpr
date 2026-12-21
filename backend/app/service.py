@@ -1,20 +1,17 @@
-"""Core logic: vacancy analysis, block generation, match boosting."""
+"""Core logic: vacancy analysis, one-shot Markdown CV generation, match boosting."""
 
 from typing import Any
 
-from app import match, prompts
+from app import cvmd, match, prompts
 from app.gateway.base import LLMError
-from app.models import Block, BlockOut, JobAnalysis, MatchResult, Profile
-from app.textfmt import FORMAT_HELP, kind_of
+from app.models import CvOut, JobAnalysis, MatchResult, Profile
+
+LANGS = ("en", "ru", "de")
 
 
-def blocks_text(blocks: list[Block]) -> str:
-    return "\n".join(b.text for b in blocks if b.text.strip())
-
-
-def resolve_language(p: Profile, job: JobAnalysis) -> str:
-    lang = p.settings.language
-    return (job.language or "en") if lang == "auto" else lang
+def resolve_language(setting: str, job: JobAnalysis) -> str:
+    lang = (job.language or "en") if setting == "auto" else setting
+    return lang if lang in LANGS else "en"
 
 
 def analyze(llm: Any, jd: str) -> tuple[JobAnalysis, list[str]]:
@@ -33,81 +30,64 @@ def analyze(llm: Any, jd: str) -> tuple[JobAnalysis, list[str]]:
     return job, warnings
 
 
-def generate_block(
+def _call(
     llm: Any,
     profile: Profile,
     job: JobAnalysis,
     jd: str,
-    blocks: list[Block],
-    key: str,
-    mode: str = "generate",
-    instruction: str = "",
-    target: int | None = None,
+    target: int,
+    lang: str,
+    tailoring: str,
+    mode: str,
+    current_md: str = "",
     missing: list[str] | None = None,
 ) -> str:
-    cur = next((b for b in blocks if b.key == key), None)
-    current = cur.text if cur else ""
-    if missing is None:
-        missing = match.score(job, blocks_text(blocks)).missing
-    p = prompts.GEN_BLOCK.replace("{language}", resolve_language(profile, job)).replace(
-        "{tailoring}", prompts.TAILORING[profile.settings.tailoring]
+    labels = prompts.LABELS[lang]
+    prompt = prompts.GEN_CV.replace("{language}", lang).replace(
+        "{tailoring}", prompts.TAILORING[tailoring]
     )
-    others = {b.key: b.text[:600] for b in blocks if b.key != key and b.text.strip()}
     out = llm.complete(
-        f"gen_{kind_of(key)}",
-        BlockOut,
+        "gen_cv",
+        CvOut,
         {
-            "prompt_text": p,
-            "block_key": key,
-            "block_format": FORMAT_HELP[kind_of(key)],
+            "prompt_text": prompt,
+            "md_format": cvmd.FORMAT_HELP.format(**labels),
             "mode": mode,
-            "instruction": instruction,
-            "current_text": current,
+            "current_md": current_md,
             "profile": profile.model_dump(mode="json", exclude={"settings"}),
             "job": job.model_dump(mode="json"),
             "vacancy_excerpt": jd[:4000],
-            "target_match": target if target is not None else profile.settings.target_match,
-            "missing_keywords": missing[:20],
-            "other_blocks": others,
+            "target_match": target,
+            "missing_keywords": (missing or [])[:20],
+            "language": lang,
         },
     )
-    return out.text.strip()
+    return cvmd.clean_md(out.text)
 
 
-def generate_all(
+def generate_cv(
     llm: Any,
     profile: Profile,
     job: JobAnalysis,
     jd: str,
-    blocks: list[Block],
     target: int,
-    overwrite: bool = False,
+    language: str = "auto",
+    tailoring: str = "aggressive",
     boost_rounds: int = 2,
-) -> tuple[list[Block], MatchResult, list[str]]:
-    """Fill empty (or all unlocked, if overwrite) blocks, then boost until match >= target."""
+) -> tuple[str, MatchResult, list[str], str]:
+    """Write the whole CV, then boost it until match >= target. Returns (md, match, log, lang)."""
+    lang = resolve_language(language, job)
     log: list[str] = []
-
-    def run(b: Block, mode: str, missing: list[str] | None = None) -> None:
-        try:
-            b.text = generate_block(llm, profile, job, jd, blocks, b.key, mode, "", target, missing)
-        except (LLMError, ValueError) as e:
-            log.append(f"{b.title}: {e}")
-
-    # header first (so other blocks see the title), then the rest
-    for b in sorted(blocks, key=lambda x: x.key != "header"):
-        if b.locked or (b.text.strip() and not overwrite):
-            continue
-        run(b, "generate")
-
-    m = match.score(job, blocks_text(blocks))
+    md = _call(llm, profile, job, jd, target, lang, tailoring, "generate")
+    m = match.score(job, md)
     for n in range(boost_rounds):
         if m.score >= target or not m.missing:
             break
         log.append(f"Совпадение {m.score}% < {target}%: добираю ключевые слова (раунд {n + 1}).")
-        for b in blocks:
-            boostable = b.key in ("skills", "summary") or b.key.startswith("exp_")
-            if b.locked or not boostable:
-                continue
-            run(b, "boost", m.missing)
-        m = match.score(job, blocks_text(blocks))
-    return blocks, m, log
+        try:
+            md = _call(llm, profile, job, jd, target, lang, tailoring, "boost", md, m.missing)
+        except LLMError as e:
+            log.append(f"Добор не удался ({e}); оставлен предыдущий вариант.")
+            break
+        m = match.score(job, md)
+    return md, m, log, lang

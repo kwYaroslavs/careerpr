@@ -4,7 +4,7 @@ import json
 import re
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException
@@ -12,22 +12,13 @@ from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from app import match, prompts, render, service, templates
+from app import cvmd, match, prompts, render, service, templates
 from app.config import ROOT, get_settings
 from app.gateway.base import LLMError
 from app.gateway.factory import TracingLLM, build_llm, providers_info
-from app.models import (
-    Block,
-    JobAnalysis,
-    LLMParams,
-    Profile,
-    TemplateOut,
-    UserSettings,
-    dump,
-)
-from app.textfmt import init_blocks
+from app.models import JobAnalysis, LLMParams, Profile, TemplateOut, dump
 
-app = FastAPI(title="CareerPR", version="0.2.0")
+app = FastAPI(title="CareerPR", version="0.3.0")
 S = get_settings()
 DATA: Path = S.data_dir
 TPL_DIR = DATA / "templates"
@@ -74,7 +65,6 @@ def config() -> dict[str, Any]:
         "providers": providers_info(S),
         "settings": prof.settings.model_dump(),
         "templates": templates.list_templates(TPL_DIR),
-        "blocks": dump(init_blocks(prof)),
         "name": prof.name,
     }
 
@@ -91,107 +81,56 @@ def put_profile(body: dict[str, Any]) -> dict[str, Any]:
     except ValidationError as e:
         raise HTTPException(422, str(e)) from e
     _profile_path().write_text(prof.model_dump_json(indent=2), "utf-8")
-    return {"ok": True, "blocks": dump(init_blocks(prof))}
-
-
-@app.put("/api/settings")
-def put_settings(body: UserSettings) -> dict[str, bool]:
-    prof = load_profile()
-    prof.settings = body
-    _profile_path().write_text(prof.model_dump_json(indent=2), "utf-8")
     return {"ok": True}
 
 
-# ------------------------------------------------------------------ analysis / match
+# ------------------------------------------------------------------ generate / match
 
 
-class AnalyzeReq(BaseModel):
+class GenReq(BaseModel):
     jd: str = Field(min_length=20, max_length=30000)
+    job: JobAnalysis | None = None  # already analysed vacancy: skip the analysis step
+    target: int = Field(default=80, ge=0, le=100)
+    language: str = "auto"  # auto = language of the vacancy; or en / ru / de
+    tailoring: Literal["aggressive", "moderate", "strict"] = "aggressive"
     llm: LLMParams = Field(default_factory=LLMParams)
 
 
-@app.post("/api/analyze")
-def analyze(body: AnalyzeReq) -> dict[str, Any]:
+@app.post("/api/generate")
+def generate(body: GenReq) -> dict[str, Any]:
+    """Vacancy -> keywords -> Markdown CV -> match %. Also used by the 'regenerate' button."""
     llm = llm_for(body.llm)
-    job, warnings = service.analyze(llm, body.jd)
-    return {"job": dump(job), "warnings": warnings, "trace": llm.trace}
+    warnings: list[str] = []
+    job = body.job
+    if job is None:
+        job, warnings = service.analyze(llm, body.jd)
+    try:
+        md, m, log, lang = service.generate_cv(
+            llm, load_profile(), job, body.jd, body.target, body.language, body.tailoring
+        )
+    except LLMError as e:
+        raise HTTPException(502, f"LLM ({e.error_class}): {e}") from e
+    return {
+        "job": dump(job),
+        "md": md,
+        "match": dump(m),
+        "language": lang,
+        "warnings": [*warnings, *log],
+        "trace": llm.trace,
+    }
 
 
 class MatchReq(BaseModel):
     job: JobAnalysis
-    blocks: list[Block]
+    md: str
     target: int = 80
 
 
 @app.post("/api/match")
 def match_(body: MatchReq) -> dict[str, Any]:
-    m = match.score(body.job, service.blocks_text(body.blocks))
-    return {**dump(m), "target": body.target, "reached": m.score >= body.target}
-
-
-# ------------------------------------------------------------------ blocks
-
-
-class GenBlockReq(BaseModel):
-    jd: str
-    job: JobAnalysis
-    blocks: list[Block]
-    key: str
-    mode: str = "generate"  # generate | rewrite | extend | boost
-    instruction: str = ""
-    target: int = 80
-    llm: LLMParams = Field(default_factory=LLMParams)
-
-
-@app.post("/api/blocks/generate")
-def gen_block(body: GenBlockReq) -> dict[str, Any]:
-    llm = llm_for(body.llm)
-    try:
-        text = service.generate_block(
-            llm, load_profile(), body.job, body.jd, body.blocks, body.key,
-            body.mode, body.instruction, body.target,
-        )  # fmt: skip
-    except LLMError as e:
-        raise HTTPException(502, f"LLM ({e.error_class}): {e}") from e
-    except (KeyError, IndexError) as e:
-        raise HTTPException(400, f"Неизвестный блок: {body.key}") from e
-    blocks = [b.model_copy(update={"text": text}) if b.key == body.key else b for b in body.blocks]
-    m = match.score(body.job, service.blocks_text(blocks))
-    return {"text": text, "match": dump(m), "trace": llm.trace}
-
-
-class GenAllReq(BaseModel):
-    jd: str
-    job: JobAnalysis
-    blocks: list[Block]
-    target: int = 80
-    overwrite: bool = False
-    boost_rounds: int = Field(default=2, ge=0, le=4)
-    llm: LLMParams = Field(default_factory=LLMParams)
-
-
-@app.post("/api/blocks/generate-all")
-def gen_all(body: GenAllReq) -> dict[str, Any]:
-    llm = llm_for(body.llm)
-    blocks, m, log = service.generate_all(
-        llm, load_profile(), body.job, body.jd, body.blocks, body.target,
-        body.overwrite, body.boost_rounds,
-    )  # fmt: skip
-    return {"blocks": dump(blocks), "match": dump(m), "log": log, "trace": llm.trace}
-
-
-# ------------------------------------------------------------------ text review / templates / pdf
-
-
-class DocReq(BaseModel):
-    blocks: list[Block]
-    lang: str = "en"
-
-
-@app.post("/api/preview-text")
-def preview_text(body: DocReq) -> dict[str, Any]:
-    doc, warn = render.build_document(body.blocks, body.lang)
-    return {"text": render.to_text(doc), "warnings": warn}
+    m = match.score(body.job, body.md)
+    _, warn = cvmd.parse(body.md)
+    return {**dump(m), "target": body.target, "reached": m.score >= body.target, "warnings": warn}
 
 
 @app.get("/api/templates")
@@ -220,13 +159,7 @@ def import_tpl(body: ImportTplReq) -> dict[str, Any]:
             raise HTTPException(502, f"LLM ({e.error_class}): {e}") from e
         src, notes = out.template, out.notes
     try:  # must compile and render with sample data
-        sample, _ = render.build_document(
-            [
-                Block(key="header", title="h", text="A B\nTitle\nemail: a@b.c"),
-                Block(key="skills", title="s", text="Core: a, b"),
-                Block(key="exp_0", title="e", text="Dev | Co | 2020 | X\n- did"),
-            ]
-        )
+        sample, _ = cvmd.parse(cvmd.SAMPLE_MD)
         render.html_to_pdf(render.render_html(src, sample), 3)
     except Exception as e:
         raise HTTPException(400, f"Шаблон не отрисовался: {e}") from e
@@ -242,22 +175,21 @@ def del_tpl(tid: str) -> dict[str, Any]:
 
 
 class PdfReq(BaseModel):
-    blocks: list[Block]
+    md: str = Field(min_length=10, max_length=60000)
     template: str = "classic"
     lang: str = "en"
     max_pages: int = Field(default=2, ge=1, le=3)
-    text_reviewed: bool = False  # the PDF is refused until the text was explicitly approved
 
 
 @app.post("/api/render/pdf")
 def render_pdf(body: PdfReq) -> Response:
-    if not body.text_reviewed:
-        raise HTTPException(400, "Сначала проверьте текст и подтвердите его галочкой.")
     try:
         src = templates.get_template(TPL_DIR, body.template)
     except KeyError as e:
         raise HTTPException(404, f"Шаблон не найден: {body.template}") from e
-    doc, _ = render.build_document(body.blocks, body.lang)
+    doc, _ = cvmd.parse(body.md, body.lang if body.lang in service.LANGS else "en")
+    if not doc["name"]:
+        raise HTTPException(400, "В резюме нет имени: первая строка должна быть «# Имя Фамилия».")
     meta = render.template_meta(src)
     try:
         pdf, pages = render.html_to_pdf(

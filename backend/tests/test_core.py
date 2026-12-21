@@ -1,24 +1,56 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import match, render, textfmt
+from app import cvmd, match, render
 from app.main import app
-from app.models import Block, JobAnalysis
+from app.models import JobAnalysis
 
 JD = """Senior QA Automation Engineer
 Requirements: Python, Playwright, pytest, CI/CD, Docker. Nice to have: Kubernetes, LLM, AWS"""
 c = TestClient(app)
 
 
-def test_parse_roundtrip():
-    assert textfmt.parse_skills("A: x, y\nB: z") == [
-        {"group": "A", "items": ["x", "y"]},
-        {"group": "B", "items": ["z"]},
+def test_md_parse_and_build_roundtrip():
+    md = cvmd.build_md(
+        name="Ann B",
+        title="QA",
+        contacts={"email": "a@b.c", "phone": "+43 660 0000000", "location": "Vienna, Austria"},
+        summary="Sum.",
+        skills={"Core": ["a", "b"], "AI": ["LLM"]},
+        experience=[
+            {"role": "Dev", "company": "Co", "period": "2020 – Present", "location": "Wien",
+             "bullets": ["one", "two"]},
+        ],
+        education=[{"degree": "M.Sc.", "institution": "NTU", "period": "2010 – 2015"}],
+        extras=["English C1"],
+    )  # fmt: skip
+    doc, warn = cvmd.parse(md)
+    assert warn == []
+    assert doc["name"] == "Ann B" and doc["title"] == "QA"
+    assert doc["contacts"] == {
+        "email": "a@b.c", "phone": "+43 660 0000000", "location": "Vienna, Austria"
+    }  # fmt: skip
+    assert doc["skills"] == [
+        {"group": "Core", "items": ["a", "b"]},
+        {"group": "AI", "items": ["LLM"]},
     ]
-    e = textfmt.parse_exp("Dev | Co | 2020 | Wien\n- one\n• two")
-    assert e["company"] == "Co" and e["bullets"] == ["one", "two"]
-    h = textfmt.parse_header("Ann B\nQA\nemail: a@b.c")
-    assert h["contacts"] == {"email": "a@b.c"} and h["title"] == "QA"
+    e = doc["experience"][0]
+    assert (e["role"], e["company"], e["period"], e["location"]) == (
+        "Dev", "Co", "2020 – Present", "Wien"
+    )  # fmt: skip
+    assert e["bullets"] == ["one", "two"]
+    assert doc["education"][0]["period"] == "2010 – 2015"
+
+
+def test_md_hand_edits_are_tolerated():
+    doc, warn = cvmd.parse(
+        "# X Y\nQA Lead\nx@y.z | +49 170 1234567\n\n## Work Experience\n"
+        "### Lead | Acme | 2020 | Berlin\n- a\n## Hobbies\n- chess\n"
+    )
+    assert doc["name"] == "X Y" and doc["title"] == "QA Lead"
+    assert doc["experience"][0]["company"] == "Acme" and doc["experience"][0]["period"] == "2020"
+    assert any("Hobbies" in w for w in warn)
+    assert cvmd.clean_md("```markdown\n# A\n```") == "# A"
 
 
 def test_match_scoring_and_aliases():
@@ -29,57 +61,33 @@ def test_match_scoring_and_aliases():
     assert not match.has_term("java", "javascript developer")  # no substring hits
 
 
-def test_text_is_source_of_truth_for_render():
-    blocks = [
-        Block(key="header", title="h", text="Ann\nQA\nemail: a@b.c"),
-        Block(key="exp_0", title="e", text="Dev | Co | 2020\n- did x"),
-    ]
-    doc, warn = render.build_document(blocks)
-    assert "did x" in render.to_text(doc) and any("навык" in w for w in warn)
-    html = render.render_html("<p>{{ name }} {{ experience[0].company }}</p>", doc)
-    assert "Ann Co" in html
-
-
 def test_template_html_is_escaped():
-    doc, _ = render.build_document([Block(key="header", title="h", text="<b>X</b>\nT")])
+    doc, _ = cvmd.parse("# <b>X</b>\nT")
     assert "&lt;b&gt;" in render.render_html("{{ name }}", doc)
 
 
-def test_full_flow_offline_and_pdf_gate():
-    cfg = c.get("/api/config").json()
-    job = c.post("/api/analyze", json={"jd": JD}).json()["job"]
-    r = c.post(
-        "/api/blocks/generate-all",
-        json={"jd": JD, "job": job, "blocks": cfg["blocks"], "target": 80},
-    ).json()
-    assert r["match"]["score"] >= 80 and all(b["text"] for b in r["blocks"])
-    body = {"blocks": r["blocks"], "template": "classic"}
-    assert c.post("/api/render/pdf", json=body).status_code == 400  # not reviewed yet
-    ok = c.post("/api/render/pdf", json={**body, "text_reviewed": True})
-    assert ok.status_code == 200 and ok.content.startswith(b"%PDF")
+def test_full_flow_offline():
+    r = c.post("/api/generate", json={"jd": JD, "target": 80}).json()
+    assert r["match"]["score"] >= 80 and r["md"].startswith("# ")
+    # editing the md changes the match %
+    m = c.post("/api/match", json={"job": r["job"], "md": "# Ann\n", "target": 80}).json()
+    assert m["score"] < r["match"]["score"] and not m["reached"]
+    # job is reused when sent back (regenerate)
+    r2 = c.post("/api/generate", json={"jd": JD, "job": r["job"]}).json()
+    assert r2["job"] == r["job"] and r2["md"]
+    pdf = c.post("/api/render/pdf", json={"md": r["md"], "template": "classic"})
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
 
 
-def test_locked_blocks_survive_generate_all():
-    cfg = c.get("/api/config").json()
-    blocks = cfg["blocks"]
-    blocks[1].update(text="MY OWN SUMMARY", locked=True)
-    job = c.post("/api/analyze", json={"jd": JD}).json()["job"]
-    r = c.post(
-        "/api/blocks/generate-all", json={"jd": JD, "job": job, "blocks": blocks, "overwrite": True}
-    ).json()
-    assert r["blocks"][1]["text"] == "MY OWN SUMMARY"
+@pytest.mark.parametrize("tpl", ["classic", "modern-blue", "senior-engineer"])
+def test_every_builtin_template_renders(tpl):
+    r = c.post("/api/render/pdf", json={"md": cvmd.SAMPLE_MD, "template": tpl})
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
 
 
-def test_manual_blocks_render_without_ai():
-    blocks = [
-        {"key": "header", "title": "h", "text": "Ann B\nDev\nemail: a@b.c"},
-        {"key": "skills", "title": "s", "text": "Core: python"},
-        {"key": "exp_0", "title": "e", "text": "Dev | Co | 2020 | X\n- did"},
-    ]
-    r = c.post(
-        "/api/render/pdf", json={"blocks": blocks, "template": "modern", "text_reviewed": True}
-    )
-    assert r.status_code == 200
+def test_pdf_needs_a_name():
+    r = c.post("/api/render/pdf", json={"md": "## Skills\n- **A:** b, c"})
+    assert r.status_code == 400
 
 
 def test_import_template_manual_and_broken():
@@ -107,25 +115,28 @@ def test_target_and_missing_keywords_are_sent_to_ai():
 
     from app import service
     from app.config import get_settings
-    from app.models import BlockOut, Profile
+    from app.models import CvOut, Profile
 
     seen = {}
 
     class Spy:
         def complete(self, task, schema, inputs):
             seen.update(inputs)
-            return BlockOut(text="x")
+            return CvOut(text="# X")
 
     prof = Profile.model_validate_json(
         (get_settings().data_dir / "profile.example.json").read_text("utf-8")
     )
     job = JobAnalysis(must=["rust"], nice=[])
-    service.generate_block(
-        Spy(), prof, job, "jd", [Block(key="skills", title="s")], "skills", target=93
-    )
-    assert seen["target_match"] == 93 and seen["missing_keywords"] == ["rust"]
+    md, m, log, lang = service.generate_cv(Spy(), prof, job, "jd", 93, "en", "aggressive", 0)
+    assert seen["target_match"] == 93 and seen["mode"] == "generate"
     assert "AGGRESSIVE" in seen["prompt_text"] and "93" not in seen["prompt_text"]
+    assert "## Experience" in seen["md_format"] and lang == "en"
     json.dumps(seen)  # payload must be serialisable for every provider
+    # one boost round gets the current md and the missing keywords
+    service.generate_cv(Spy(), prof, job, "jd", 93, "en", "aggressive", 1)
+    assert seen["mode"] == "boost" and seen["missing_keywords"] == ["rust"]
+    assert seen["current_md"] == "# X"
 
 
 def test_old_profile_format_is_accepted():

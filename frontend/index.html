@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CareerPR — резюме под вакансию</title>
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 <header><h1>CareerPR <span>резюме под вакансию</span></h1>
@@ -11,109 +11,71 @@
 
 <div id="toast" class="hidden"></div>
 
-<div class="layout">
 <main>
   <!-- 1. VACANCY -->
   <section class="card">
     <h2>1 · Вакансия</h2>
     <textarea id="jd" rows="9" placeholder="Вставьте текст вакансии…"></textarea>
-    <div class="grid">
-      <label>Провайдер ИИ
-        <select id="provider"></select></label>
-      <label>API-ключ <small>(пусто = из .env, не сохраняется)</small>
-        <input id="key" type="password" autocomplete="off"></label>
-      <label>Модель <small>(необязательно)</small><input id="model"></label>
-      <label>Язык резюме
-        <select id="lang"><option value="auto">как в вакансии</option><option value="en">English</option>
-          <option value="ru">Русский</option><option value="de">Deutsch</option></select></label>
-      <label>Целевое совпадение, %
-        <input id="target" type="number" min="0" max="100" value="80"></label>
-      <label>Насколько «приукрашивать»
-        <select id="tailoring"><option value="aggressive">Агрессивно (под вакансию)</option>
-          <option value="moderate">Умеренно</option><option value="strict">Только факты профиля</option></select></label>
-    </div>
-    <label class="check"><input type="checkbox" id="consent"> Согласен отправить текст во внешний ИИ (Gemini / DeepSeek / OpenRouter)</label>
-    <label class="check"><input type="checkbox" id="auto"> <b>Авто-режим:</b> разобрать вакансию → сгенерировать все блоки → дотянуть до целевого % (PDF всё равно только после проверки текста)</label>
     <div class="row">
-      <button class="big" id="analyzeBtn">▶ Разобрать вакансию</button>
+      <button class="big" id="genBtn">▶ Сгенерировать резюме</button>
       <button class="ghost" id="sampleBtn" title="Подставить тестовую вакансию (повторный клик — следующая)">📋 Тестовые данные</button>
-      <button class="ghost" id="saveSettings" title="Сохранить % / режим / язык в профиль">💾 Сохранить как по умолчанию</button>
       <span id="jobInfo" class="muted"></span>
     </div>
+    <details><summary>Настройки ИИ и резюме</summary>
+      <div class="grid">
+        <label>Провайдер ИИ <select id="provider"></select></label>
+        <label>API-ключ <small>(пусто = из .env, не сохраняется)</small>
+          <input id="key" type="password" autocomplete="off"></label>
+        <label>Модель <small>(необязательно)</small><input id="model"></label>
+        <label>Язык резюме
+          <select id="lang"><option value="auto">как в вакансии</option><option value="en">English</option>
+            <option value="ru">Русский</option><option value="de">Deutsch</option></select></label>
+        <label>Целевое совпадение, %<input id="target" type="number" min="0" max="100" value="80"></label>
+        <label>Насколько «приукрашивать»
+          <select id="tailoring"><option value="aggressive">Агрессивно (под вакансию)</option>
+            <option value="moderate">Умеренно</option><option value="strict">Только факты профиля</option></select></label>
+      </div>
+      <label class="check"><input type="checkbox" id="consent"> Согласен отправить текст во внешний ИИ (Gemini / DeepSeek / OpenRouter)</label>
+    </details>
   </section>
 
-  <!-- 2. BLOCKS -->
+  <!-- 2. MATCH + MARKDOWN CV -->
   <section class="card">
-    <div class="row between"><h2>2 · Блоки резюме</h2>
-      <div class="row">
-        <button class="ghost" id="genEmpty">✨ Сгенерировать пустые</button>
-        <button class="ghost" id="regenAll">↻ Перегенерировать все (кроме ✓)</button>
-        <button class="ghost" id="resetBlocks">Очистить всё</button>
-      </div></div>
-    <p class="muted">Текст блока можно править руками — рендер берёт именно его. ✓ «Утвердить» защищает блок от массовой генерации.</p>
-    <div id="blocks"></div>
-  </section>
-
-  <!-- 3. TEXT REVIEW -->
-  <section class="card">
-    <h2>3 · Проверка текста <small>(так резюме видит бот-фильтр)</small></h2>
-    <pre id="textPreview" class="preview">Заполните блоки…</pre>
+    <h2>2 · Резюме <small>(Markdown — можно править руками)</small></h2>
+    <div class="match">
+      <div class="big-num"><span id="score">—</span><small>% совпадения · цель <span id="targetLbl">80</span>%</small></div>
+      <div class="meter"><div id="meterFill"></div><div id="meterTarget"></div></div>
+      <div class="muted" id="msplit"></div>
+      <div class="cols">
+        <div><h3>Не хватает</h3><div id="missing" class="chips"><span class="muted none">после генерации</span></div></div>
+        <div><h3>Покрыто</h3><div id="covered" class="chips ok"></div></div>
+      </div>
+    </div>
+    <textarea id="md" rows="24" spellcheck="false" placeholder="После генерации здесь появится резюме в Markdown. Его можно править — процент пересчитывается."></textarea>
     <ul id="warnings" class="warn"></ul>
-    <label class="check strong"><input type="checkbox" id="reviewed"> Текст проверен — разрешить создание PDF</label>
+    <div class="row">
+      <button class="ghost" id="regenBtn" disabled>↻ Перегенерировать</button>
+      <button class="ghost" id="mdBtn" disabled>⬇ .md</button>
+      <span id="cvInfo" class="muted"></span>
+    </div>
   </section>
 
-  <!-- 4. TEMPLATE + PDF -->
+  <!-- 3. TEMPLATE + PDF -->
   <section class="card">
-    <h2>4 · Шаблон и выгрузка</h2>
+    <h2>3 · Шаблон и PDF</h2>
     <div id="tplList" class="tpls"></div>
     <div class="row">
-      <label>Макс. страниц <select id="pages"><option>1</option><option selected>2</option><option>3</option></select></label>
-      <button class="big green" id="pdfBtn" disabled>⬇ Создать PDF</button>
-      <button class="ghost" id="txtBtn">⬇ TXT</button>
-      <button class="ghost" id="expBtn">⬇ Блоки (JSON)</button>
-      <label class="ghost file">⬆ Импорт блоков (JSON)<input type="file" id="impBlocks" accept=".json" hidden></label>
+      <label class="inline">Макс. страниц <select id="pages"><option>1</option><option selected>2</option><option>3</option></select></label>
+      <button class="big green" id="pdfBtn" disabled>⬇ Сгенерировать PDF</button>
       <span id="pdfInfo" class="muted"></span>
     </div>
-    <details><summary>Импорт своего шаблона</summary>
-      <div class="grid">
-        <label>Название<input id="tplName" placeholder="my-template"></label>
-        <label>HTML-файл <input type="file" id="tplFile" accept=".html,.htm"></label>
-      </div>
-      <textarea id="tplHtml" rows="7" placeholder="…или вставьте HTML сюда"></textarea>
-      <label class="check"><input type="checkbox" id="tplAuto"> Авто: ИИ сам расставит плейсхолдеры в моём HTML (иначе — ручной режим: в HTML уже должны быть <code>{{ name }}</code> и т.д.)</label>
-      <div class="row"><button class="ghost" id="tplImport">Импортировать шаблон</button><span id="tplInfo" class="muted"></span></div>
-      <details><summary>Переменные для ручного режима</summary>
-<pre class="preview small">{{ name }} {{ title }} {{ contacts_line }} {{ contacts.email }} {{ summary }}
-{% for g in skills %}{{ g.group }}: {{ g['items']|join(', ') }}{% endfor %}
-{% for e in experience %}{{ e.role }} {{ e.company }} {{ e.period }} {{ e.location }}
-  {% for b in e.bullets %}{{ b }}{% endfor %}{% endfor %}
-{% for e in education %}{{ e.degree }} {{ e.institution }} {{ e.period }}{% endfor %}
-{% for x in extras %}{{ x }}{% endfor %}   {{ labels.summary|skills|experience|education|extras }}
-Метаданные в первой строке: {# title: Мой шаблон; margin: 40 #}
-Только обычный поток: без flex/grid/JS, без больших таблиц на всю страницу.</pre></details>
-    </details>
   </section>
 </main>
 
-<aside>
-  <div class="card sticky">
-    <h2>Совпадение с вакансией</h2>
-    <div class="meter"><div id="meterFill"></div><div id="meterTarget"></div></div>
-    <div class="big-num"><span id="score">—</span><small>% · цель <span id="targetLbl">80</span>%</small></div>
-    <div class="muted" id="msplit"></div>
-    <h3>Не хватает</h3>
-    <div id="missing" class="chips"><span class="muted">после разбора вакансии</span></div>
-    <div class="row"><button class="ghost" id="boostBtn">🎯 Дотянуть до цели</button></div>
-    <h3>Покрыто</h3><div id="covered" class="chips ok"></div>
-    <div id="trace" class="muted small"></div>
-  </div>
-</aside>
-</div>
-
 <dialog id="profileDlg"><h2>Профиль (JSON)</h2>
-  <p class="muted">Ваши жёсткие данные: тезисы, скилы, опыт, образование, настройки. ИИ только выбирает и переформулирует.</p>
+  <p class="muted">Ваши жёсткие данные: тезисы, скилы, опыт, образование. ИИ только выбирает и переформулирует.</p>
   <textarea id="profileJson" rows="24"></textarea>
   <div class="row"><button class="big" id="profileSave">Сохранить</button><button class="ghost" id="profileClose">Закрыть</button></div>
 </dialog>
-<script src="app.js"></script>
+<script src="app.js?v=3"></script>
 </body></html>
