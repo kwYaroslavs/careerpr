@@ -8,13 +8,12 @@ h2{font-size:1.05em;margin:10pt 0 3pt 0;padding-bottom:1pt;border-bottom:1px sol
 .job{margin:5pt 0 1pt 0}.job b{font-size:1.05em}.meta{color:#555}
 ul{margin:2pt 0 4pt 0;padding-left:14pt}li{margin-bottom:1.5pt}
 p{margin:2pt 0}
-</style></head><body>
+body{margin:0}</style></head><body>
 <h1>{{ name }}</h1><p class="t">{{ title }}</p><p class="c">{{ contacts_line }}</p>
-{% if summary %}<h2>{{ labels.summary }}</h2><p>{{ summary }}</p>{% endif %}
-{% if skills %}<h2>{{ labels.skills }}</h2>{% for g in skills %}<p><b>{{ g.group }}:</b> {{ g['items']|join(', ') }}</p>{% endfor %}{% endif %}
-{% if experience %}<h2>{{ labels.experience }}</h2>{% for e in experience %}
-<p class="job"><b>{{ e.role }}</b>, {{ e.company }}<span class="meta"> — {{ e.period }}{% if e.location %}, {{ e.location }}{% endif %}</span></p>
-<ul>{% for b in e.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endfor %}{% endif %}
-{% if education %}<h2>{{ labels.education }}</h2>{% for e in education %}<p><b>{{ e.degree }}</b>, {{ e.institution }} <span class="meta">{{ e.period }}</span></p>{% endfor %}{% endif %}
-{% if extras %}<h2>{{ labels.extras }}</h2><ul>{% for x in extras %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+<!--col-->
+{% if summary %}<!--b--><h2>{{ labels.summary|upper }}</h2><p class="s">{{ summary }}</p>{% endif %}
+{% for e in experience %}<!--b-->{% if loop.first %}<h2>{{ labels.experience|upper }}</h2>{% endif %}<p class="job"><b>{{ e.role }}</b>, {{ e.company }}<span class="meta"> — {{ e.period }}{% if e.location %}, {{ e.location }}{% endif %}</span></p><ul>{% for b in e.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endfor %}
+{% for e in education %}<!--b-->{% if loop.first %}<h2>{{ labels.education|upper }}</h2>{% endif %}<p>{{ e.degree }}{% if e.institution %}, {{ e.institution }}{% endif %}</p><p><i>{{ e.period }}</i></p>{% endfor %}
+{% for g in skills %}{% if loop.first %}<!--b--><h2>{{ labels.skills|upper }}</h2>{% endif %}<p><b>{{ g.group }}:</b> {{ g["items"]|join(", ") }}</p>{% endfor %}
+{% for x in extras %}<!--b-->{% if loop.first %}<h2>{{ labels.extras|upper }}</h2>{% endif %}<p>{{ x }}</p>{% endfor %}
 </body></html>

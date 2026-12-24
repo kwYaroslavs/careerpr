@@ -3,11 +3,10 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CareerPR — резюме под вакансию</title>
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
-<header><h1>CareerPR <span>резюме под вакансию</span></h1>
-  <button class="ghost" id="profileBtn">⚙ Профиль (скилы, тезисы)</button></header>
+<header><h1>CareerPR <span>резюме под вакансию</span></h1></header>
 
 <div id="toast" class="hidden"></div>
 
@@ -16,22 +15,22 @@
   <section class="card">
     <h2>1 · Вакансия</h2>
     <textarea id="jd" rows="9" placeholder="Вставьте текст вакансии…"></textarea>
+    <label class="inline">Нужное совпадение с вакансией, % <input id="target" type="number" min="0" max="100" value="80"></label>
     <div class="row">
       <button class="big" id="genBtn">▶ Сгенерировать резюме</button>
-      <button class="ghost" id="sampleBtn" title="Подставить тестовую вакансию (повторный клик — следующая)">📋 Тестовые данные</button>
+      <button class="ghost" id="sampleBtn" title="Подставить тестовую вакансию (повторный клик — следующая)">📋 Заполнить тестовыми данными</button>
       <span id="jobInfo" class="muted"></span>
     </div>
-    <details><summary>Настройки ИИ и резюме</summary>
+    <details><summary>Настройки ИИ</summary>
       <div class="grid">
         <label>Провайдер ИИ <select id="provider"></select></label>
         <label>API-ключ <small>(пусто = из .env, не сохраняется)</small>
           <input id="key" type="password" autocomplete="off"></label>
-        <label>Модель <small>(необязательно)</small><input id="model"></label>
-        <label>Язык резюме
+        <label class="hidden">Модель <small>(необязательно)</small><input id="model"></label>
+        <label class="hidden">Язык резюме
           <select id="lang"><option value="auto">как в вакансии</option><option value="en">English</option>
             <option value="ru">Русский</option><option value="de">Deutsch</option></select></label>
-        <label>Целевое совпадение, %<input id="target" type="number" min="0" max="100" value="80"></label>
-        <label>Насколько «приукрашивать»
+        <label class="hidden">Насколько «приукрашивать»
           <select id="tailoring"><option value="aggressive">Агрессивно (под вакансию)</option>
             <option value="moderate">Умеренно</option><option value="strict">Только факты профиля</option></select></label>
       </div>
@@ -40,6 +39,11 @@
   </section>
 
   <!-- 2. MATCH + MARKDOWN CV -->
+  <section class="card">
+    <h2>Структура <small>(правки сразу попадают в MD)</small></h2>
+    <div class="row"><button class="ghost" data-open="openBtn">📄 Шаблоны и PDF</button><button class="ghost" data-open="blocksBtn">🧩 Доработать блоки</button><button class="ghost" data-open="letterBtn">✉️ Письмо</button></div>
+    <div id="struct"><p class="muted">Появится после генерации.</p></div>
+  </section>
   <section class="card">
     <h2>2 · Резюме <small>(Markdown — можно править руками)</small></h2>
     <div class="match">
@@ -55,27 +59,51 @@
     <ul id="warnings" class="warn"></ul>
     <div class="row">
       <button class="ghost" id="regenBtn" disabled>↻ Перегенерировать</button>
+      <button id="refineBtn" disabled title="Пожелания можно писать строками, начинающимися с &gt;">✨ Отправить MD на ИИ</button>
       <button class="ghost" id="mdBtn" disabled>⬇ .md</button>
+      <button id="blocksBtn">🧩 Доработать блоки</button>
+      <button id="letterBtn">✉️ Письмо</button>
+      <button id="openBtn">📄 Шаблоны и PDF</button>
       <span id="cvInfo" class="muted"></span>
     </div>
   </section>
 
-  <!-- 3. TEMPLATE + PDF -->
-  <section class="card">
-    <h2>3 · Шаблон и PDF</h2>
-    <div id="tplList" class="tpls"></div>
-    <div class="row">
-      <label class="inline">Макс. страниц <select id="pages"><option>1</option><option selected>2</option><option>3</option></select></label>
-      <button class="big green" id="pdfBtn" disabled>⬇ Сгенерировать PDF</button>
-      <span id="pdfInfo" class="muted"></span>
-    </div>
-  </section>
+
 </main>
 
-<dialog id="profileDlg"><h2>Профиль (JSON)</h2>
-  <p class="muted">Ваши жёсткие данные: тезисы, скилы, опыт, образование. ИИ только выбирает и переформулирует.</p>
-  <textarea id="profileJson" rows="24"></textarea>
-  <div class="row"><button class="big" id="profileSave">Сохранить</button><button class="ghost" id="profileClose">Закрыть</button></div>
+<dialog id="blocksDlg" class="wide"><h2>Что доработать с ИИ</h2><div id="blockList"></div>
+  <label>Пожелания<textarea id="blockWish" rows="2" placeholder="например: короче, акцент на CI/CD"></textarea></label>
+  <div class="row"><button id="blockSend">✨ Отправить отмеченное</button><button class="ghost" id="blockApply">✓ Применить отмеченное</button><button class="ghost" data-close>Закрыть</button><span id="blockInfo" class="muted"></span></div>
 </dialog>
-<script src="app.js?v=3"></script>
+
+<dialog id="letterDlg" class="wide"><h2>Сопроводительное письмо</h2>
+  <label>Пожелания<textarea id="letterWish" rows="2"></textarea></label>
+  <label>Текст (можно править)<textarea id="letterText" rows="14"></textarea></label>
+  <div class="row"><button id="letterSend">✨ Написать / доработать</button><button class="ghost" id="letterPdf">⬇ PDF (стиль выбранного шаблона)</button><button class="ghost" data-close>Закрыть</button><span id="letterInfo" class="muted"></span></div>
+</dialog>
+
+<dialog id="progDlg">
+  <h2><span class="spin" id="spin"></span> <span id="progTitle">Генерирую резюме</span></h2>
+  <p class="muted">Прошло <b id="progTime">0</b> с</p>
+  <ol id="progLog"></ol>
+  <div class="row"><button class="ghost" id="progCancel">Отменить</button></div>
+</dialog>
+
+<dialog id="resultDlg">
+  <div class="row"><button class="ghost" id="resultClose">✕ Закрыть и править текст</button><b id="resultScore"></b></div>
+  <h2>Результат: выберите шаблон</h2>
+    <div id="tplList" class="tpls"></div>
+    <div class="row">
+      <button class="big" id="fillBtn" disabled>Заполнить шаблон</button>
+      <label class="inline">Макс. страниц <select id="pages"><option>1</option><option selected>2</option><option>3</option></select></label>
+      <button class="big green" id="pdfBtn" disabled>⬇ Скачать PDF</button>
+      <span id="pdfInfo" class="muted"></span>
+    </div>
+    <div id="preview"></div>
+  </dialog>
+
+<script src="progress.js?v=9"></script>
+<script src="app.js?v=11"></script>
+<script src="ai.js?v=11"></script>
+<script src="struct.js?v=9"></script>
 </body></html>

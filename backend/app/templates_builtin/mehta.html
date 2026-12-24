@@ -1,0 +1,10 @@
+{# title: Mehta (классика с засечками); margin: 36 #}
+<html><head><style>body{margin:0;font-family:serif;font-size:0.95em;line-height:1.35;color:#222}h1,p{margin:1pt 0}ul{margin:2pt 0 4pt 0;padding-left:14pt}h1,.t,.c{text-align:center;color:#17163a}h1{font-size:2em}.t{font-size:1.2em;color:#666}.c{color:#666;font-size:0.9em}h2{color:#17163a;font-size:1.05em;border-bottom:1px solid #ccc;padding-bottom:2pt;margin:10pt 0 5pt 0}.m{color:#666}.r{text-align:right;color:#666}li{color:#222}</style></head><body>
+<h1>{{ name }}</h1><p class="t">{{ title }}</p><p class="c">{{ contacts_line }}</p>
+<!--col-->
+{% if summary %}<!--b--><h2>{{ labels.summary|upper }}</h2><p>{{ summary }}</p>{% endif %}
+{% for e in experience %}<!--b-->{% if loop.first %}<h2>{{ labels.experience|upper }}</h2>{% endif %}<!--right--><p class="r"><b>{{ e.period }}</b></p><!--/right--><p><b>{{ e.role }}</b></p><p class="m">{{ e.company }}{% if e.location %}, {{ e.location }}{% endif %}</p><ul>{% for b in e.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endfor %}
+{% for e in education %}<!--b-->{% if loop.first %}<h2>{{ labels.education|upper }}</h2>{% endif %}<!--right--><p class="r"><b>{{ e.period }}</b></p><!--/right--><p><b>{{ e.degree }}</b></p><p class="m">{{ e.institution }}</p>{% endfor %}
+{% if skills %}<!--b--><h2>{{ labels.skills|upper }}</h2><ul>{% for g in skills %}<li><b>{{ g.group }}:</b> {{ g["items"]|join(" · ") }}</li>{% endfor %}</ul>{% endif %}
+{% if extras %}<!--b--><h2>{{ labels.extras|upper }}</h2><ul>{% for x in extras %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+</body></html>

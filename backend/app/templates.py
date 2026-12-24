@@ -6,6 +6,10 @@ from pathlib import Path
 from app.render import template_meta
 
 BUILTIN = Path(__file__).parent / "templates_builtin"
+# только эти встроенные показываются, даже если в папке остались старые файлы
+SHOWN = ("classic", "watson", "miller", "young", "davis", "mehta")
+# only these are offered, even if old files stay in the folder after unpacking over an old copy
+SHOWN = ("classic", "watson", "miller", "young")
 
 
 def _dirs(user_dir: Path) -> list[tuple[Path, bool]]:
@@ -17,6 +21,10 @@ def list_templates(user_dir: Path) -> list[dict]:
     out = []
     for d, builtin in _dirs(user_dir):
         for f in sorted(d.glob("*.html")):
+            if builtin and f.stem not in SHOWN:
+                continue
+            if builtin and f.stem not in SHOWN:
+                continue
             out.append(
                 {
                     "id": f.stem,

@@ -79,7 +79,7 @@ def test_full_flow_offline():
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
 
 
-@pytest.mark.parametrize("tpl", ["classic", "modern-blue", "senior-engineer"])
+@pytest.mark.parametrize("tpl", ["classic", "watson", "miller", "young", "davis", "mehta"])
 def test_every_builtin_template_renders(tpl):
     r = c.post("/api/render/pdf", json={"md": cvmd.SAMPLE_MD, "template": tpl})
     assert r.status_code == 200 and r.content.startswith(b"%PDF")
@@ -155,3 +155,12 @@ def test_old_profile_format_is_accepted():
     assert p.theses == ["Designed APIs", "plain"]
     assert p.experience[0].role == "Dev" and p.experience[0].bullets == ["did"]
     assert p.education[0].institution == "KPI University"
+
+
+def test_top_up_reaches_target():
+    from app import match, service
+
+    jd = "Requirements: Python, Docker, Kubernetes, Kafka, Terraform, GraphQL"
+    job = match.heuristic_analysis(jd)
+    md, m, added = service.top_up(job, cvmd.SAMPLE_MD, 80, "en")
+    assert m.score >= 80 and added and "Key skills" in md

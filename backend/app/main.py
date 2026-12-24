@@ -1,14 +1,20 @@
 """FastAPI app. Stateless except: data/profile.json and data/templates/ (imported templates)."""
 
+import base64
 import json
+import queue
 import re
 import shutil
+import threading
+import time
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import quote
 
+import markupsafe
+import pymupdf
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
@@ -99,7 +105,57 @@ class GenReq(BaseModel):
 @app.post("/api/generate")
 def generate(body: GenReq) -> dict[str, Any]:
     """Vacancy -> keywords -> Markdown CV -> match %. Also used by the 'regenerate' button."""
+    return _generate(body, llm_for(body.llm))
+
+
+@app.post("/api/generate/stream")
+def generate_stream(body: GenReq) -> StreamingResponse:
+    """Same as /api/generate, but reports each step as a JSON line."""
     llm = llm_for(body.llm)
+    q: queue.Queue = queue.Queue()
+    stopped = threading.Event()
+    call = llm.complete
+    names = {"analyze_job": "Разбираю вакансию", "gen_cv": "Пишу резюме"}
+
+    def emit(msg: str, step: str = "") -> None:
+        if stopped.is_set():
+            raise RuntimeError("cancelled")
+        q.put({"msg": msg, "step": step})
+
+    def traced(task, schema, inputs):
+        boost = inputs.get("mode") == "boost"
+        label = "Добираю ключевые слова" if boost else names.get(task, task)
+        emit(label + "…", task)
+        start = time.monotonic()
+        out = call(task, schema, inputs)
+        emit(f"{label}: готово за {time.monotonic() - start:.1f} с")
+        return out
+
+    llm.complete = traced
+    if hasattr(getattr(llm, "inner", None), "on_event"):
+        llm.inner.on_event = emit
+
+    def work() -> None:
+        try:
+            q.put({"result": _generate(body, llm)})
+        except Exception as e:
+            q.put({"error": str(getattr(e, "detail", e))})
+
+    def lines():
+        threading.Thread(target=work, daemon=True).start()
+        try:
+            while True:
+                item = q.get()
+                yield json.dumps(item, ensure_ascii=False) + "\n"
+                if "result" in item or "error" in item:
+                    break
+        finally:
+            stopped.set()  # окно закрыли: следующие запросы к ИИ не начинаем
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
+def _generate(body: GenReq, llm: TracingLLM) -> dict[str, Any]:
     warnings: list[str] = []
     job = body.job
     if job is None:
@@ -136,6 +192,155 @@ def match_(body: MatchReq) -> dict[str, Any]:
 @app.get("/api/templates")
 def list_tpl() -> list[dict[str, Any]]:
     return templates.list_templates(TPL_DIR)
+
+
+class ParseReq(BaseModel):
+    md: str = Field(max_length=60000)
+
+
+@app.post("/api/parse")
+def parse_md(body: ParseReq) -> dict[str, Any]:
+    """Markdown -> editable structure. Unrecognised sections are returned as is."""
+    md = cvmd.normalize(body.md)
+    doc, _ = cvmd.parse(md)
+    blocks = re.split(r"(?m)^(?=##\s)", md)[1:]
+    doc["rest"] = [b.strip() for b in blocks if not cvmd._section_of(b.split("\n")[0][2:])]
+    return doc
+
+
+class RefineReq(BaseModel):
+    md: str = Field(min_length=10, max_length=60000)
+    jd: str = Field(min_length=20, max_length=30000)
+    job: JobAnalysis
+    target: int = Field(default=80, ge=0, le=100)
+    language: str = "auto"
+    tailoring: Literal["aggressive", "moderate", "strict"] = "aggressive"
+    llm: LLMParams = Field(default_factory=LLMParams)
+
+
+@app.post("/api/refine")
+def refine(body: RefineReq) -> dict[str, Any]:
+    """Send the hand-edited Markdown back to the AI."""
+    llm = llm_for(body.llm)
+    lang = service.resolve_language(body.language, body.job)
+    try:
+        md = service._call(
+            llm,
+            load_profile(),
+            body.job,
+            body.jd,
+            body.target,
+            lang,
+            body.tailoring,
+            "refine",
+            body.md,
+            match.score(body.job, body.md).missing,
+        )
+    except LLMError as e:
+        raise HTTPException(502, f"LLM ({e.error_class}): {e}") from e
+    return {
+        "md": md,
+        "match": dump(match.score(body.job, md)),
+        "language": lang,
+        "trace": llm.trace,
+    }
+
+
+class AiReq(BaseModel):
+    jd: str = Field(min_length=20, max_length=30000)
+    wishes: str = Field(default="", max_length=3000)
+    llm: LLMParams = Field(default_factory=LLMParams)
+
+
+class Block(BaseModel):
+    id: str
+    text: str
+
+
+class Blocks(BaseModel):
+    items: list[Block]
+
+
+class Letter(BaseModel):
+    text: str
+
+
+class BlocksReq(AiReq):
+    blocks: list[Block] = Field(min_length=1, max_length=30)
+
+
+class LetterReq(AiReq):
+    md: str = Field(min_length=10, max_length=60000)
+    draft: str = Field(default="", max_length=10000)
+
+
+def _ask(body: AiReq, task: str, schema: type, prompt: str, **inputs: Any) -> Any:
+    llm = llm_for(body.llm)
+    try:
+        return llm.complete(
+            task,
+            schema,
+            {
+                "prompt_text": prompt,
+                "job_description": body.jd,
+                "user_wishes": body.wishes,
+                **inputs,
+            },
+        )
+    except LLMError as e:
+        raise HTTPException(502, f"LLM ({e.error_class}): {e}") from e
+
+
+@app.post("/api/blocks")
+def rework_blocks(body: BlocksReq) -> Blocks:
+    return _ask(
+        body,
+        "rework_blocks",
+        Blocks,
+        prompts.REWORK_BLOCKS,
+        blocks=[b.model_dump() for b in body.blocks],
+    )
+
+
+@app.post("/api/letter")
+def letter(body: LetterReq) -> Letter:
+    return _ask(
+        body,
+        "cover_letter",
+        Letter,
+        prompts.COVER_LETTER,
+        resume_md=body.md,
+        current_draft=body.draft,
+    )
+
+
+class LetterPdfReq(BaseModel):
+    md: str = Field(max_length=60000)
+    text: str = Field(min_length=1, max_length=10000)
+    template: str = "classic"
+
+
+@app.post("/api/letter/pdf")
+def letter_pdf(body: LetterPdfReq) -> Response:
+    """The letter uses the header and styles of the chosen resume template."""
+    doc, _ = cvmd.parse(body.md)
+    tpl = templates.get_template(TPL_DIR, body.template)
+    html = render.render_html(tpl, doc)
+    style = html.split("<body>")[0]
+    esc = markupsafe.escape
+    br = markupsafe.Markup("<br/>")
+    paragraphs = "".join(
+        f'<p style="margin:0 0 9pt 0;text-align:left">{esc(p).replace(chr(10), br)}</p>'
+        for p in body.text.split("\n\n")
+        if p.strip()
+    )
+    page = (
+        f'{style}<body><h1>{esc(doc["name"])}</h1><p class="c">'
+        f"{esc(' · '.join(doc['contacts'].values()))}</p><hr/>"
+        f'<div style="margin-top:14pt">{paragraphs}</div></body></html>'
+    )
+    pdf, _ = render.html_to_pdf(page, 2, 48)
+    return Response(pdf, media_type="application/pdf")
 
 
 class ImportTplReq(BaseModel):
@@ -179,6 +384,15 @@ class PdfReq(BaseModel):
     template: str = "classic"
     lang: str = "en"
     max_pages: int = Field(default=2, ge=1, le=3)
+
+
+@app.post("/api/render/preview")
+def preview(body: PdfReq) -> dict[str, Any]:
+    pdf = render_pdf(body).body
+    with pymupdf.open(stream=pdf, filetype="pdf") as d:
+        return {
+            "pages": [base64.b64encode(p.get_pixmap(dpi=90).tobytes("png")).decode() for p in d]
+        }
 
 
 @app.post("/api/render/pdf")

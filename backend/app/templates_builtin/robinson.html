@@ -1,0 +1,9 @@
+{# title: Robinson (засечки, голубые плашки); margin: 40 #}
+<html><head><style>body{font-family:serif;font-size:0.95em;line-height:1.3;color:#333}h1,p{margin:1pt 0}ul{margin:2pt 0 6pt 0;padding-left:14pt}h1{text-align:center;font-size:2.2em}.c{text-align:center;border-top:1px solid #999;padding-top:8pt}h2{text-align:center;font-size:1.05em;background-color:#e1e7ef;padding:5pt;margin:9pt 0 6pt 0}.s{text-align:center}.j{margin-top:4pt}</style></head><body>
+<h1>{{ name|upper }}</h1><p class="c">{{ contacts_line }}</p>
+{% if summary %}<h2>{{ labels.summary|upper }}</h2><p class="s">{{ summary }}</p>{% endif %}
+{% if experience %}<h2>{{ labels.experience|upper }}</h2>{% for e in experience %}<p class="j"><b>{{ e.role }}</b> | <b>{{ e.period }}</b></p><p><i>{{ e.company }}, {{ e.location }}</i></p><ul>{% for b in e.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endfor %}{% endif %}
+{% if education %}<h2>{{ labels.education|upper }}</h2>{% for e in education %}<p>{{ e.degree }}{% if e.institution %}, {{ e.institution }}{% endif %}</p><p><i>{{ e.period }}</i></p>{% endfor %}{% endif %}
+{% if skills %}<h2>{{ labels.skills|upper }}</h2>{% for g in skills %}<p><b>{{ g.group }}:</b> {{ g["items"]|join(" - ") }}</p>{% endfor %}{% endif %}
+{% if extras %}<h2>{{ labels.extras|upper }}</h2>{% for x in extras %}<p>{{ x }}</p>{% endfor %}{% endif %}
+</body></html>

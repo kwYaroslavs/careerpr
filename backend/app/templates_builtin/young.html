@@ -1,0 +1,11 @@
+{# title: Young (рамка и боковая колонка); margin: 40 #}
+<html><head><style>body{font-family:sans-serif;font-size:0.9em;line-height:1.3;color:#333}h1,p{margin:1pt 0}ul{margin:2pt 0 6pt 0;padding-left:14pt}h1{text-align:center;font-size:2.3em;font-weight:normal}.t{text-align:center}.c{text-align:center;border-top:1px solid #999;border-bottom:1px solid #999;padding:7pt;margin-top:10pt}h2{font-size:1.05em;margin:6pt 0;border-bottom:1px solid #bbb;padding-bottom:3pt}.a{text-align:right}body{margin:0}</style></head><body>
+<h1>{{ name|upper }}</h1><p class="t">{{ title|upper }}</p><p class="c">{{ contacts_line }}</p>
+<!--col-->
+<div class="a">{% for e in education %}<!--b-->{% if loop.first %}<h2>{{ labels.education|upper }}</h2>{% endif %}<p class="a">{{ e.degree }}<br/>{{ e.institution }}<br/><i>{{ e.period }}</i></p>{% endfor %}
+{% for g in skills %}<!--b-->{% if loop.first %}<h2>{{ labels.skills|upper }}</h2>{% endif %}<p class="a"><b>{{ g.group }}</b><br/>{% for i in g["items"] %}{{ i }}<br/>{% endfor %}</p>{% endfor %}
+{% for x in extras %}<!--b-->{% if loop.first %}<h2>{{ labels.extras|upper }}</h2>{% endif %}<p class="a">{{ x }}</p>{% endfor %}
+<!--col-->
+{% if summary %}<!--b--><h2>{{ labels.summary|upper }}</h2><p>{{ summary }}</p>{% endif %}
+{% for e in experience %}<!--b-->{% if loop.first %}<h2>{{ labels.experience|upper }}</h2>{% endif %}<p>{{ e.role|upper }} / {{ e.period|upper }}</p><p><i>{{ e.company }} / {{ e.location }}</i></p><ul>{% for b in e.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endfor %}
+</body></html>

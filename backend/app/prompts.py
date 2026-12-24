@@ -40,7 +40,10 @@ profile unchanged.
 `target_match` percent against the vacancy's must/nice lists; `missing_keywords` are currently \
 not covered anywhere: work them into skills, summary and bullets where it makes sense.
 - mode=generate: write the resume from scratch. mode=boost: take `current_md`, keep its \
-structure and facts, and weave in `missing_keywords`; return the full resulting resume."""
+structure and facts, and weave in `missing_keywords`; return the full resulting resume.
+- mode=refine: `current_md` was edited by the user; their edits are authoritative. Keep their \
+facts and wording, fix language and structure, improve weak spots. Lines starting with ">" are \
+the user's requests to you: carry them out and remove those lines."""
 
 ADAPT_TEMPLATE = """Convert the given resume HTML/CSS into a Jinja2 template for a PDF renderer. \
 Replace the sample content with placeholders, keep the visual design and CSS. Variables: \
@@ -75,3 +78,13 @@ LABELS = {
         "extras": "Weiteres",
     },
 }
+
+REWORK_BLOCKS = """Improve ONLY the resume blocks in `blocks` for the vacancy. Return JSON \
+{"items": [{"id", "text"}]} with the same ids. Keep each block's line format (one bullet per \
+line; skills as "group: a, b"). Keep employers, dates and numbers; do not invent metrics. \
+Follow `user_wishes`. Keep the block's language."""
+
+COVER_LETTER = """Write a short cover letter (150-250 words) for the vacancy, based only on facts \
+in `resume_md`. Plain text, paragraphs separated by a blank line: greeting, why this role, 2-3 \
+relevant achievements, closing with the candidate's name. If `current_draft` is given, rework \
+it. Follow `user_wishes`. Language of the vacancy. Return JSON {"text": "..."}."""

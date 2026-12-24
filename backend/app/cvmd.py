@@ -82,14 +82,37 @@ Test automation engineer.
 _SECTION_WORDS = (  # order matters: first match wins
     (
         "summary",
-        ("summary", "profile", "about", "о себе", "обо мне", "профиль", "резюме", "profil"),
+        (
+            "про мене",
+            "про себе",
+            "профіл",
+            "summary",
+            "profile",
+            "about",
+            "о себе",
+            "обо мне",
+            "профиль",
+            "резюме",
+            "profil",
+        ),
     ),
-    ("skills", ("skill", "навык", "стек", "kenntnis", "fähigkeit", "technolog")),
-    ("experience", ("experience", "опыт", "erfahrung", "work")),
-    ("education", ("education", "образован", "ausbildung", "bildung")),
+    ("skills", ("skill", "навык", "навич", "стек", "kenntnis", "fähigkeit", "technolog")),
+    ("experience", ("experience", "опыт", "досвід", "erfahrung", "work")),
+    ("education", ("education", "образован", "освіт", "ausbildung", "bildung")),
     (
         "extras",
-        ("additional", "extra", "дополнит", "язык", "language", "certif", "сертиф", "weiter"),
+        (
+            "additional",
+            "extra",
+            "дополнит",
+            "додатк",
+            "мови",
+            "язык",
+            "language",
+            "certif",
+            "сертиф",
+            "weiter",
+        ),
     ),
 )
 _BULLET = re.compile(r"^\s*[-*•–]\s+(.*\S)\s*$")
@@ -209,9 +232,33 @@ def _parse_exp(lines: list[str]) -> list[dict[str, Any]]:
     return jobs
 
 
+def normalize(md: str) -> str:
+    """AI answers vary: fix heading levels so that the text splits into sections."""
+    out: list[str] = []
+    section, named = None, False
+    for ln in clean_md(md).split("\n"):
+        m = re.match(r"^\s*(#{1,4}\s+|\*\*)(.+?)(?:\*\*)?:?\s*$", ln)
+        if m:
+            mark, text = m[1].strip(), m[2].strip("*: ")
+            found = _section_of(text)
+            short = len(text.split()) <= 3
+            title_line = mark == "**" and sum(bool(x.strip()) for x in out) == 1
+            if found and short and not title_line:
+                section, ln = found, f"## {text}"
+            elif not named and mark.startswith("#"):
+                ln = f"# {text}"
+            elif section == "experience" and (
+                mark == "####" or (mark == "**" and ln.rstrip().endswith("**"))
+            ):
+                ln = f"### {text}"
+        named = named or bool(ln.strip())
+        out.append(ln)
+    return "\n".join(out)
+
+
 def parse(md: str, lang: str = "en") -> tuple[dict[str, Any], list[str]]:
     """Markdown -> template document (same keys the HTML templates use) + warnings."""
-    head, sections, unknown = _split_sections(md)
+    head, sections, unknown = _split_sections(normalize(md))
     name, title, rest = "", "", []
     for ln in head:
         if not ln.strip():

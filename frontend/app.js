@@ -38,10 +38,16 @@ function save() {
 }
 function updateButtons() {
   const has = hasMd();
+  // пока резюме нет, на экране только вакансия (после первой генерации блоки не прячем)
+  if (has) S.shown = true;
+  document.querySelectorAll("main > section:not(:first-child)").forEach((x) => x.classList.toggle("hidden", !S.shown));
   $("genBtn").disabled = S.busy;
   $("regenBtn").disabled = S.busy || !has;
   $("pdfBtn").disabled = S.busy || !has;
   $("mdBtn").disabled = !has;
+  $("openBtn").disabled = S.busy || !has;
+  $("fillBtn").disabled = S.busy || !has;
+  $("refineBtn").disabled = S.busy || !has;
 }
 function setBusy(v) { S.busy = v; updateButtons(); }
 
@@ -53,15 +59,21 @@ async function generate(regen) {
   setBusy(true); $("jobInfo").textContent = "генерирую…";
   try {
     const reuse = S.job && S.jdOfJob === jd ? S.job : null; // вакансия не менялась — не разбираем заново
-    const r = await J("/generate", "POST", { jd, job: reuse, target: target(), language: $("lang").value, tailoring: $("tailoring").value, llm: llm() });
+    const r = await Progress.stream("/api/generate/stream", { jd, job: reuse, target: target(), language: $("lang").value, tailoring: $("tailoring").value, llm: llm() });
     S.job = r.job; S.jdOfJob = jd; S.lang = r.language; S.dirty = false;
-    $("md").value = r.md;
-    showMatch(r.match); showWarnings([]);
+    const old = ST;
+    if (old) await applyAi(old, r.md, true); else { $("md").value = r.md; await loadStruct(); }
+    $("preview").innerHTML = "";
+    showMatch(r.match); showWarnings(r.warnings);
     jobInfo(); trace(r.trace);
-    if (r.warnings.length) toast(r.warnings.join("\n"), true);
+    if (r.warnings.length) toast(`Совпадение ${r.match.score}%\n` + r.warnings.join("\n"), r.match.score < target());
     else toast(r.match.score >= target() ? `Готово: совпадение ${r.match.score}%` : `Совпадение ${r.match.score}% (< ${target()}%) — поправьте руками или перегенерируйте`, r.match.score < target());
     save();
-  } catch (e) { toast(e.message, true); $("jobInfo").textContent = ""; }
+    await refreshMatch(); Progress.stop(); $("struct").closest("section").scrollIntoView({ behavior: "smooth" });
+  } catch (e) {
+    $("jobInfo").textContent = "";
+    if (e.name !== "AbortError") Progress.fail(e.message);
+  }
   setBusy(false);
 }
 function jobInfo() {
@@ -69,6 +81,14 @@ function jobInfo() {
   $("jobInfo").textContent = `${S.job.title || "вакансия"} · must: ${S.job.must.length}, nice: ${S.job.nice.length} · язык: ${S.lang || S.job.language}`;
 }
 function trace(t) { $("cvInfo").textContent = t && t.length ? `ИИ-вызовов: ${t.length} · ${t.reduce((a, x) => a + x.ms, 0)} мс` : ""; }
+
+function openResult() {
+  $("resultScore").textContent = S.match ? `Совпадение с вакансией: ${S.match.score}%` : "";
+  $("resultDlg").showModal();
+  fill();
+}
+$("openBtn").addEventListener("click", openResult);
+$("resultClose").addEventListener("click", () => $("resultDlg").close());
 
 // ---------- 2. match + editing
 function showMatch(m) {
@@ -97,10 +117,48 @@ async function refreshMatch() {
   } catch (e) { toast(e.message, true); }
 }
 let timer;
-$("md").addEventListener("input", () => {
-  S.dirty = true; updateButtons(); save();
-  clearTimeout(timer); timer = setTimeout(refreshMatch, 450);
-});
+function mdChanged(reparse) {
+  S.dirty = true; $("preview").innerHTML = ""; updateButtons(); save();
+  clearTimeout(timer);
+  timer = setTimeout(() => { refreshMatch(); if (reparse) loadStruct().catch((e) => toast(e.message, true)); }, 450);
+}
+$("md").addEventListener("input", () => mdChanged(true));
+async function refine(picked) {
+  const jd = $("jd").value.trim();
+  if (S.busy) return;
+  if (!S.job || jd.length < 20) return toast("Сначала сгенерируйте резюме по вакансии", true);
+  const sent = $("md").value, old = ST;
+  let ask = sent;
+  if (picked) {
+    const names = [on("summary") && "О себе и должность", on("skills") && "Навыки", on("education") && "Образование", on("extras") && "Дополнительно",
+      ...old.experience.map((e, i) => on("re" + i) && `достижения в «${e.company || e.role}»`)].filter(Boolean);
+    if (!names.length) return toast("Отметьте галочками, что переписать", true);
+    ask += `\n> Заново перепиши под вакансию: ${names.join(", ")}. Остальное не меняй.\n`;
+  }
+  setBusy(true);
+  const signal = Progress.start("ИИ дорабатывает резюме");
+  try {
+    const r = await (await fetch("/api/refine", { method: "POST", signal, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ md: ask, jd, job: S.job, target: target(), language: $("lang").value, tailoring: $("tailoring").value, llm: llm() }) })).json();
+    if (!r.md) throw new Error(typeof r.detail === "string" ? r.detail : "ошибка сервера");
+    if ($("md").value !== sent) throw new Error("Вы изменили текст во время запроса — ответ ИИ не применён");
+    S.lang = r.language; await applyAi(old, r.md, !picked); $("preview").innerHTML = ""; save(); trace(r.trace);
+    await refreshMatch(); Progress.stop();
+  } catch (e) { if (e.name !== "AbortError") Progress.fail(e.message); }
+  setBusy(false);
+}
+$("refineBtn").addEventListener("click", () => refine(false));
+const renderBody = () => ({ md: $("md").value, template: S.template, lang: effLang(), max_pages: +$("pages").value });
+async function fill() {
+  setBusy(true); $("pdfInfo").textContent = "заполняю шаблон…";
+  try {
+    const r = await J("/render/preview", "POST", renderBody());
+    $("preview").innerHTML = r.pages.map((p) => `<img alt="Страница резюме" src="data:image/png;base64,${p}">`).join("");
+    $("pdfInfo").textContent = "страниц: " + r.pages.length;
+  } catch (e) { $("pdfInfo").textContent = "Ошибка: " + e.message; }
+  setBusy(false);
+}
+$("fillBtn").addEventListener("click", fill);
 $("target").addEventListener("input", () => { save(); showMatch(S.match); refreshMatch(); });
 $("regenBtn").addEventListener("click", () => generate(true));
 $("genBtn").addEventListener("click", () => generate(false));
@@ -113,6 +171,7 @@ function renderTpls() {
 $("tplList").addEventListener("click", (e) => {
   const card = e.target.closest(".tpl"); if (!card) return;
   S.template = card.dataset.id; renderTpls(); save();
+  if (hasMd() && !S.busy) fill();
 });
 function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 const fname = () => {
@@ -122,22 +181,13 @@ const fname = () => {
 $("pdfBtn").addEventListener("click", async () => {
   setBusy(true); $("pdfInfo").textContent = "создаю PDF…";
   try {
-    const r = await api("/render/pdf", "POST", { md: $("md").value, template: S.template, lang: effLang(), max_pages: +$("pages").value });
+    const r = await api("/render/pdf", "POST", renderBody());
     download(await r.blob(), fname() + ".pdf");
     $("pdfInfo").textContent = "страниц: " + r.headers.get("X-Pages");
   } catch (e) { toast(e.message, true); $("pdfInfo").textContent = ""; }
   setBusy(false);
 });
 $("mdBtn").addEventListener("click", () => download(new Blob([$("md").value], { type: "text/markdown" }), fname() + ".md"));
-
-// ---------- profile dialog
-$("profileBtn").addEventListener("click", async () => {
-  try { $("profileJson").value = JSON.stringify(await J("/profile"), null, 2); $("profileDlg").showModal(); } catch (e) { toast(e.message, true); }
-});
-$("profileClose").addEventListener("click", () => $("profileDlg").close());
-$("profileSave").addEventListener("click", async () => {
-  try { await J("/profile", "PUT", JSON.parse($("profileJson").value)); toast("Профиль сохранён"); $("profileDlg").close(); } catch (e) { toast(e.message, true); }
-});
 
 // ---------- misc inputs
 $("jd").addEventListener("input", save);
@@ -196,12 +246,11 @@ $("sampleBtn").addEventListener("click", () => {
       $("md").value = d.md || "";
       if (d.template) S.template = d.template;
       if (d.target != null) $("target").value = d.target;
-      if (d.tailoring) $("tailoring").value = d.tailoring;
-      if (d.language) $("lang").value = d.language;
       if (d.pages) $("pages").value = d.pages;
     }
     if (!S.templates.some((t) => t.id === S.template)) S.template = "classic";
     renderTpls(); jobInfo(); showMatch(null); updateButtons();
     await refreshMatch();
+    await loadStruct();
   } catch (e) { toast("Бэкенд недоступен: " + e.message, true); }
 })();

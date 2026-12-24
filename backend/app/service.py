@@ -90,4 +90,36 @@ def generate_cv(
             log.append(f"Добор не удался ({e}); оставлен предыдущий вариант.")
             break
         m = match.score(job, md)
+    if m.score < target and tailoring != "strict":
+        md, m, added = top_up(job, md, target, lang)
+        if added:
+            log.append("Для цели добавлены в навыки, проверьте, что владеете: " + ", ".join(added))
     return md, m, log, lang
+
+
+def top_up(job: JobAnalysis, md: str, target: int, lang: str) -> tuple[str, MatchResult, list[str]]:
+    """Last resort: add just enough missing keywords to the skills section to reach target."""
+    label = {"ru": "Ключевые", "de": "Schlüsselkompetenzen"}.get(lang, "Key skills")
+    lines = md.rstrip().split("\n")
+    at = next(
+        (
+            i
+            for i, x in enumerate(lines)
+            if x.startswith("## ") and cvmd._section_of(x[3:]) == "skills"
+        ),
+        None,
+    )
+    if at is None:
+        lines += ["", f"## {prompts.LABELS[lang]['skills']}"]
+        at = len(lines) - 1
+    m = match.score(job, md)
+    added: list[str] = []
+    out = md
+    for word in list(m.missing):
+        if m.score >= target:
+            break
+        added.append(word)
+        row = f"- **{label}:** {', '.join(added)}"
+        out = "\n".join([*lines[: at + 1], row, *lines[at + 1 :]]) + "\n"
+        m = match.score(job, out)
+    return out, m, added

@@ -1,0 +1,10 @@
+{# title: Davis (таймлайн, чёрный); margin: 36 #}
+<html><head><style>body{margin:0;font-family:sans-serif;font-size:0.95em;line-height:1.35;color:#222}h1,p{margin:1pt 0}ul{margin:2pt 0 4pt 0;padding-left:14pt}h1{font-size:2.5em}.t{font-size:1.4em;font-weight:bold}.r{text-align:right}h2{font-size:1.3em;margin:10pt 0 6pt 0}</style></head><body>
+<h1>{{ name }}</h1><p class="t">{{ title }}</p><!--split-->{% for v in contacts.values() %}<p class="r"><b>{{ v }}</b></p>{% endfor %}
+<!--col-->
+{% if summary %}<!--b--><h2>{{ labels.summary|upper }}</h2><p>{{ summary }}</p>{% endif %}
+{% for e in experience %}<!--b-->{% if loop.first %}<h2>{{ labels.experience|upper }}</h2>{% endif %}<!--right--><p class="r"><b>{{ e.period }}</b></p><!--/right--><p>○ &#160;<b>{{ e.company }} - {{ e.role }}</b></p><ul>{% for b in e.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endfor %}
+{% for e in education %}<!--b-->{% if loop.first %}<h2>{{ labels.education|upper }}</h2>{% endif %}<!--right--><p class="r"><b>{{ e.period }}</b></p><!--/right--><p>○ &#160;<b>{{ e.degree }}</b></p><p>{{ e.institution }}</p>{% endfor %}
+{% if skills %}<!--b--><h2>{{ labels.skills|upper }}</h2><ul>{% for g in skills %}<li><b>{{ g.group }}:</b> {{ g["items"]|join(" · ") }}</li>{% endfor %}</ul>{% endif %}
+{% if extras %}<!--b--><h2>{{ labels.extras|upper }}</h2><ul>{% for x in extras %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+</body></html>

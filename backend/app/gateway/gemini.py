@@ -38,7 +38,8 @@ class GeminiLLM:
         self.fallback_models = [
             m.strip().removeprefix("models/") for m in (fallback_models or []) if m.strip()
         ]
-        self.client = httpx.Client(timeout=90.0)
+        self.client = httpx.Client(timeout=60.0)
+        self.on_event = lambda msg: None
 
     def complete(self, task: str, schema: type[T], inputs: dict[str, object]) -> T:
         """Per model: round-robin keys on 429/timeout/bad key; on 5xx (model overloaded)
@@ -49,10 +50,12 @@ class GeminiLLM:
                 time.sleep(1.5)
             for n in range(len(self.keys)):
                 idx = (self._next + n) % len(self.keys)
+                self.on_event(f"Gemini {model}, ключ {idx + 1}: отправлено, жду до 60 с")
                 try:
                     res = self._complete_once(self.keys[idx], model, task, schema, inputs)
                 except LLMError as e:
                     last = e
+                    self.on_event(f"Не получилось: {str(e)[:160]}")
                     msg = str(e)
                     if "(404)" in msg:
                         if mi == 0:
