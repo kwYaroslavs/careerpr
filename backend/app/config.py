@@ -18,8 +18,8 @@ class Settings(BaseSettings):
     llm_provider: str = "fake"
     llm_privacy_consent: bool = False
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
-    gemini_fallback_models: str = "gemini-2.5-flash-lite,gemini-2.0-flash"
+    gemini_model: str = "gemini-3.8-flash"
+    gemini_fallback_models: str = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.6-flash"
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-chat"
     deepseek_base_url: str = "https://api.deepseek.com"

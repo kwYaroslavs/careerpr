@@ -40,9 +40,16 @@ class OpenRouterLLM:
     ) -> None:
         if not privacy_consent:
             raise ValueError("Privacy consent must be True to use the OpenRouter provider.")
-        self.keys = [k for k in re.split(r"[,;\s]+", api_key) if k]
-        if not self.keys:
+        # tolerate pasted quotes, "Bearer " and "OPENROUTER_API_KEY=": keep only real keys
+        parts = [k for k in re.split(r"[,;\s\"'=]+", api_key) if k]
+        if not parts:
             raise ValueError("OpenRouter API key is empty (form field or OPENROUTER_API_KEY).")
+        self.keys = [k for k in parts if k.startswith("sk-or-")]
+        if not self.keys:
+            raise ValueError(
+                "Это не ключ OpenRouter: он начинается с sk-or-v1-. Проверьте поле ключа "
+                "(там мог остаться ключ Gemini или DeepSeek) и OPENROUTER_API_KEY в .env."
+            )
         model_name = model_name.strip()
         if model_name and not is_free_model(model_name):
             raise ValueError(

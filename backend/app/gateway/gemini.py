@@ -17,7 +17,7 @@ class GeminiLLM:
     def __init__(
         self,
         api_key: str,
-        model_name: str = "gemini-1.5-flash",
+        model_name: str = "gemini-3.8-flash",
         privacy_consent: bool = False,
         fallback_models: list[str] | None = None,
     ) -> None:
@@ -45,34 +45,45 @@ class GeminiLLM:
         """Per model: round-robin keys on 429/timeout/bad key; on 5xx (model overloaded)
         skip to the next fallback model after a short pause."""
         last: LLMError | None = None
-        for mi, model in enumerate([self.model_name, *self.fallback_models]):
-            if mi:
-                time.sleep(1.5)
-            for n in range(len(self.keys)):
-                idx = (self._next + n) % len(self.keys)
-                self.on_event(f"Gemini {model}, ключ {idx + 1}: отправлено, жду до 60 с")
-                try:
-                    res = self._complete_once(self.keys[idx], model, task, schema, inputs)
-                except LLMError as e:
-                    last = e
-                    self.on_event(f"Не получилось: {str(e)[:160]}")
-                    msg = str(e)
-                    if "(404)" in msg:
-                        if mi == 0:
-                            raise
-                        break  # unknown fallback model: try the next one
-                    if "server error" in msg:
-                        break  # model overloaded for every key: switch model
-                    if e.error_class in ("rate_limit", "timeout", "unavailable"):
-                        continue
-                    raise
-                self._next = (idx + 1) % len(self.keys)
-                return res
+        models = [self.model_name, *self.fallback_models]
+        queue, overloaded, first = models, [], True
+        for attempt in range(2):
+            if attempt:
+                if not overloaded:
+                    break
+                self.on_event("Модели перегружены, повторяю через 8 с")
+                time.sleep(8)
+                queue, overloaded = overloaded, []
+            for model in queue:
+                if not first:
+                    time.sleep(1.5)
+                first = False
+                for n in range(len(self.keys)):
+                    idx = (self._next + n) % len(self.keys)
+                    self.on_event(f"Gemini {model}, ключ {idx + 1}: отправлено, жду до 60 с")
+                    try:
+                        res = self._complete_once(self.keys[idx], model, task, schema, inputs)
+                    except LLMError as e:
+                        msg = str(e)
+                        self.on_event(f"Не получилось: {msg[:160]}")
+                        if "(404)" in msg:
+                            if model == self.model_name:
+                                raise
+                            last = last or e  # do not hide the real reason behind a 404
+                            break
+                        last = e
+                        if "server error" in msg:
+                            overloaded.append(model)
+                            break  # overloaded for every key: switch model
+                        if e.error_class in ("rate_limit", "timeout", "unavailable"):
+                            continue
+                        raise
+                    self._next = (idx + 1) % len(self.keys)
+                    return res
         assert last is not None
-        tried = [self.model_name, *self.fallback_models]
         raise LLMError(
             last.error_class,
-            f"all keys/models failed (models tried: {', '.join(tried)}); last: {last}",
+            f"all keys/models failed (models tried: {', '.join(models)}); last: {last}",
         )
 
     def _complete_once(
@@ -118,7 +129,7 @@ class GeminiLLM:
             raise LLMError(
                 "unavailable",
                 f"Gemini model '{model}' not found (404). Check the exact name "
-                "(dots, not dashes: e.g. gemini-2.5-flash, gemini-2.5-flash-lite) "
+                "(dots, not dashes: e.g. gemini-3.8-flash, gemini-3.5-flash-lite) "
                 f"or leave the model field empty. {response.text[:200]}",
             )
         if response.status_code != 200:

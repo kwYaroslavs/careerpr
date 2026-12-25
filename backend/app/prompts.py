@@ -39,6 +39,10 @@ profile unchanged.
 - Cover the vacancy keywords naturally. The resume must reach a keyword match of at least \
 `target_match` percent against the vacancy's must/nice lists; `missing_keywords` are currently \
 not covered anywhere: work them into skills, summary and bullets where it makes sense.
+- If `profile` has no experience, the vacancy is the only source: take title, summary and \
+skills from it; write one experience entry «### <title> — [Компания]» with «*[Период]*» and \
+duties drafted from the vacancy, without numbers or achievements. Omit education and extras. \
+Never invent a person, employer, dates or contacts.
 - mode=generate: write the resume from scratch. mode=boost: take `current_md`, keep its \
 structure and facts, and weave in `missing_keywords`; return the full resulting resume.
 - mode=refine: `current_md` was edited by the user; their edits are authoritative. Keep their \

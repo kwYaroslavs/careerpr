@@ -4,7 +4,6 @@ import base64
 import json
 import queue
 import re
-import shutil
 import threading
 import time
 from pathlib import Path
@@ -18,7 +17,7 @@ from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from app import cvmd, match, prompts, render, service, templates
+from app import cvmd, match, me, prompts, render, service, templates
 from app.config import ROOT, get_settings
 from app.gateway.base import LLMError
 from app.gateway.factory import TracingLLM, build_llm, providers_info
@@ -31,23 +30,34 @@ TPL_DIR = DATA / "templates"
 
 
 def _profile_path() -> Path:
-    DATA.mkdir(parents=True, exist_ok=True)
-    p = DATA / "profile.json"
-    if not p.exists():
-        ex = DATA / "profile.example.json"
-        if ex.exists():
-            shutil.copy(ex, p)
-    return p
+    return DATA / "profile.json"
 
 
-def load_profile() -> Profile:
-    p = _profile_path()
-    if not p.exists():
-        raise HTTPException(404, "data/profile.json не найден")
+def _read_profile(p: Path) -> Profile:
     try:
         return Profile.model_validate_json(p.read_text("utf-8"))
-    except (ValidationError, ValueError) as e:
-        raise HTTPException(422, f"profile.json некорректен: {e}") from e
+    except (OSError, ValidationError, ValueError) as e:
+        raise HTTPException(422, f"{p.name} некорректен: {e}") from e
+
+
+def load_profile(test: bool = False) -> Profile:
+    """Test data only on request. Otherwise the user's own profile, or an empty one."""
+    if test:
+        return _read_profile(DATA / "profile.example.json")
+    p = _profile_path()
+    if p.exists():
+        prof = _read_profile(p)
+        # older versions copied the example into profile.json: that is not the user's data
+        if prof.contacts.get("email") != "ivan.petrov@example.com":
+            return prof
+        return Profile(name="", settings=prof.settings)
+    return Profile(name="")
+
+
+def with_header(md: str, prof: Profile) -> str:
+    """Name and contacts never come from the AI: saved fields first, then the profile."""
+    mine = me.load(DATA)
+    return me.set_header(md, mine.name or prof.name or "Ваше Имя", mine.contacts() or prof.contacts)
 
 
 def llm_for(params: LLMParams) -> TracingLLM:
@@ -77,7 +87,27 @@ def config() -> dict[str, Any]:
 
 @app.get("/api/profile")
 def get_profile() -> Any:
-    return json.loads(_profile_path().read_text("utf-8"))
+    return load_profile().model_dump(mode="json")
+
+
+class MeReq(BaseModel):
+    me: me.Me
+    md: str = Field(default="", max_length=60000)
+
+
+@app.get("/api/me")
+def get_me() -> me.Me:
+    return me.load(DATA)
+
+
+@app.put("/api/me")
+def put_me(body: MeReq) -> dict[str, str]:
+    """Save the header once and put it into the current resume."""
+    me.save(DATA, body.me)
+    md = body.md
+    if md.strip():
+        md = me.set_header(md, body.me.name, body.me.contacts()) if body.me.contacts() else md
+    return {"md": md}
 
 
 @app.put("/api/profile")
@@ -86,6 +116,7 @@ def put_profile(body: dict[str, Any]) -> dict[str, Any]:
         prof = Profile.model_validate(body)
     except ValidationError as e:
         raise HTTPException(422, str(e)) from e
+    DATA.mkdir(parents=True, exist_ok=True)
     _profile_path().write_text(prof.model_dump_json(indent=2), "utf-8")
     return {"ok": True}
 
@@ -100,6 +131,7 @@ class GenReq(BaseModel):
     language: str = "auto"  # auto = language of the vacancy; or en / ru / de
     tailoring: Literal["aggressive", "moderate", "strict"] = "aggressive"
     llm: LLMParams = Field(default_factory=LLMParams)
+    test: bool = False  # the 'test data' button: use the example profile
 
 
 @app.post("/api/generate")
@@ -160,12 +192,18 @@ def _generate(body: GenReq, llm: TracingLLM) -> dict[str, Any]:
     job = body.job
     if job is None:
         job, warnings = service.analyze(llm, body.jd)
+    prof = load_profile(body.test)
     try:
         md, m, log, lang = service.generate_cv(
-            llm, load_profile(), job, body.jd, body.target, body.language, body.tailoring
+            llm, prof, job, body.jd, body.target, body.language, body.tailoring
         )
     except LLMError as e:
         raise HTTPException(502, f"LLM ({e.error_class}): {e}") from e
+    md = with_header(md, prof)
+    if not prof.experience:
+        log.append(
+            "Своего опыта в профиле нет: проверьте весь текст и замените [Компания], [Период]."
+        )
     return {
         "job": dump(job),
         "md": md,
@@ -209,6 +247,7 @@ def parse_md(body: ParseReq) -> dict[str, Any]:
 
 
 class RefineReq(BaseModel):
+    test: bool = False
     md: str = Field(min_length=10, max_length=60000)
     jd: str = Field(min_length=20, max_length=30000)
     job: JobAnalysis
@@ -223,10 +262,11 @@ def refine(body: RefineReq) -> dict[str, Any]:
     """Send the hand-edited Markdown back to the AI."""
     llm = llm_for(body.llm)
     lang = service.resolve_language(body.language, body.job)
+    prof = load_profile(body.test)
     try:
         md = service._call(
             llm,
-            load_profile(),
+            prof,
             body.job,
             body.jd,
             body.target,
@@ -238,6 +278,7 @@ def refine(body: RefineReq) -> dict[str, Any]:
         )
     except LLMError as e:
         raise HTTPException(502, f"LLM ({e.error_class}): {e}") from e
+    md = with_header(md, prof)
     return {
         "md": md,
         "match": dump(match.score(body.job, md)),
@@ -320,10 +361,19 @@ class LetterPdfReq(BaseModel):
     template: str = "classic"
 
 
+def _own_header(md: str) -> str:
+    """Saved header wins in every template and PDF."""
+    mine = me.load(DATA)
+    if not (mine.name or mine.contacts()):
+        return md
+    doc, _ = cvmd.parse(md)
+    return me.set_header(md, mine.name, {**doc["contacts"], **mine.contacts()})
+
+
 @app.post("/api/letter/pdf")
 def letter_pdf(body: LetterPdfReq) -> Response:
     """The letter uses the header and styles of the chosen resume template."""
-    doc, _ = cvmd.parse(body.md)
+    doc, _ = cvmd.parse(_own_header(body.md))
     tpl = templates.get_template(TPL_DIR, body.template)
     html = render.render_html(tpl, doc)
     style = html.split("<body>")[0]
@@ -401,7 +451,7 @@ def render_pdf(body: PdfReq) -> Response:
         src = templates.get_template(TPL_DIR, body.template)
     except KeyError as e:
         raise HTTPException(404, f"Шаблон не найден: {body.template}") from e
-    doc, _ = cvmd.parse(body.md, body.lang if body.lang in service.LANGS else "en")
+    doc, _ = cvmd.parse(_own_header(body.md), body.lang if body.lang in service.LANGS else "en")
     if not doc["name"]:
         raise HTTPException(400, "В резюме нет имени: первая строка должна быть «# Имя Фамилия».")
     meta = render.template_meta(src)

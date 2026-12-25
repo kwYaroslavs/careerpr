@@ -5,7 +5,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 // job = разобранная вакансия (ключевые слова), jdOfJob = текст, для которого она разобрана,
 // lang = язык, на котором сгенерировано резюме, dirty = резюме правили руками
 const S = { match: null, job: null, jdOfJob: "", lang: "", template: "classic", templates: [], dirty: false, busy: false };
-const DRAFT = "careerpr.draft.v3";
+const DRAFT = "careerpr.draft.v4";
 
 // ---------- helpers
 function toast(msg, err = false) {
@@ -23,6 +23,8 @@ async function api(path, method = "GET", body) {
   return r;
 }
 const J = async (p, m, b) => (await api(p, m, b)).json();
+// a key belongs to one provider: do not send it to another
+$("provider").addEventListener("change", () => ($("key").value = ""));
 const llm = () => ({ provider: $("provider").value, model: $("model").value.trim(), api_key: $("key").value.trim(), consent: $("consent").checked });
 const target = () => { const v = parseInt($("target").value, 10); return Number.isNaN(v) ? 80 : Math.max(0, Math.min(100, v)); };
 const effLang = () => ($("lang").value === "auto" ? S.lang || (S.job && S.job.language) || "en" : $("lang").value);
@@ -31,7 +33,7 @@ const hasMd = () => $("md").value.trim().length > 0;
 function save() {
   try {
     localStorage.setItem(DRAFT, JSON.stringify({
-      jd: $("jd").value, job: S.job, jdOfJob: S.jdOfJob, lang: S.lang, md: $("md").value, dirty: S.dirty,
+      jd: $("jd").value, test: S.test, job: S.job, jdOfJob: S.jdOfJob, lang: S.lang, md: $("md").value, dirty: S.dirty,
       template: S.template, target: target(), tailoring: $("tailoring").value, language: $("lang").value, pages: $("pages").value,
     }));
   } catch (_) { /* переполнено/запрещено — не критично */ }
@@ -40,7 +42,7 @@ function updateButtons() {
   const has = hasMd();
   // пока резюме нет, на экране только вакансия (после первой генерации блоки не прячем)
   if (has) S.shown = true;
-  document.querySelectorAll("main > section:not(:first-child)").forEach((x) => x.classList.toggle("hidden", !S.shown));
+  document.querySelectorAll("main > section:not(:first-of-type)").forEach((x) => x.classList.toggle("hidden", !S.shown));
   $("genBtn").disabled = S.busy;
   $("regenBtn").disabled = S.busy || !has;
   $("pdfBtn").disabled = S.busy || !has;
@@ -58,10 +60,11 @@ async function generate(regen) {
   if (regen && S.dirty && !confirm("Ручные правки резюме пропадут. Перегенерировать?")) return;
   setBusy(true); $("jobInfo").textContent = "генерирую…";
   try {
+    S.sameJd = S.jdOfJob === jd;
     const reuse = S.job && S.jdOfJob === jd ? S.job : null; // вакансия не менялась — не разбираем заново
-    const r = await Progress.stream("/api/generate/stream", { jd, job: reuse, target: target(), language: $("lang").value, tailoring: $("tailoring").value, llm: llm() });
+    const r = await Progress.stream("/api/generate/stream", { jd, job: reuse, test: S.test, target: target(), language: $("lang").value, tailoring: $("tailoring").value, llm: llm() });
     S.job = r.job; S.jdOfJob = jd; S.lang = r.language; S.dirty = false;
-    const old = ST;
+    const old = regen || S.sameJd ? ST : null; // another vacancy: start clean
     if (old) await applyAi(old, r.md, true); else { $("md").value = r.md; await loadStruct(); }
     $("preview").innerHTML = "";
     showMatch(r.match); showWarnings(r.warnings);
@@ -139,7 +142,7 @@ async function refine(picked) {
   const signal = Progress.start("ИИ дорабатывает резюме");
   try {
     const r = await (await fetch("/api/refine", { method: "POST", signal, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ md: ask, jd, job: S.job, target: target(), language: $("lang").value, tailoring: $("tailoring").value, llm: llm() }) })).json();
+      body: JSON.stringify({ test: S.test, md: ask, jd, job: S.job, target: target(), language: $("lang").value, tailoring: $("tailoring").value, llm: llm() }) })).json();
     if (!r.md) throw new Error(typeof r.detail === "string" ? r.detail : "ошибка сервера");
     if ($("md").value !== sent) throw new Error("Вы изменили текст во время запроса — ответ ИИ не применён");
     S.lang = r.language; await applyAi(old, r.md, !picked); $("preview").innerHTML = ""; save(); trace(r.trace);
@@ -190,7 +193,19 @@ $("pdfBtn").addEventListener("click", async () => {
 $("mdBtn").addEventListener("click", () => download(new Blob([$("md").value], { type: "text/markdown" }), fname() + ".md"));
 
 // ---------- misc inputs
-$("jd").addEventListener("input", save);
+// an edited vacancy is the user's own: no test data any more
+$("jd").addEventListener("input", () => { S.test = false; save(); });
+
+// ---------- my header: saved on the server, used by every template
+const meFields = () => [...document.querySelectorAll("[data-me]")];
+$("meSave").addEventListener("click", async () => {
+  const me = Object.fromEntries(meFields().map((x) => [x.dataset.me, x.value.trim()]));
+  try {
+    const r = await J("/me", "PUT", { me, md: $("md").value });
+    if (r.md !== $("md").value) { $("md").value = r.md; await loadStruct(); save(); }
+    $("preview").innerHTML = ""; $("meInfo").textContent = "Сохранено";
+  } catch (e) { toast(e.message, true); }
+});
 for (const id of ["tailoring", "lang", "pages"]) $(id).addEventListener("change", save);
 
 // ---------- sample vacancies (кнопка «Тестовые данные»)
@@ -226,7 +241,8 @@ Berlin / remote. Fintech scale-up, 200+ engineers.
 let sampleIdx = 0;
 $("sampleBtn").addEventListener("click", () => {
   $("jd").value = SAMPLES[sampleIdx++ % SAMPLES.length];
-  S.job = null; S.jdOfJob = "";
+  S.job = null; S.jdOfJob = ""; S.test = true; S.shown = false;
+  $("md").value = ""; ST = null; drawStruct(); showMatch(null); showWarnings([]); updateButtons();
   $("jobInfo").textContent = "тестовая вакансия подставлена — нажмите «Сгенерировать резюме»";
   save();
 });
@@ -240,9 +256,12 @@ $("sampleBtn").addEventListener("click", () => {
     const st = cfg.settings;
     $("target").value = st.target_match; $("tailoring").value = st.tailoring; $("lang").value = st.language; $("pages").value = st.max_pages;
     S.templates = cfg.templates; S.template = st.template;
+    const me = await J("/me");
+    meFields().forEach((x) => (x.value = me[x.dataset.me] || ""));
+    $("meBox").open = !me.name;
     const d = JSON.parse(localStorage.getItem(DRAFT) || "null");
     if (d) {
-      $("jd").value = d.jd || ""; S.job = d.job || null; S.jdOfJob = d.jdOfJob || ""; S.lang = d.lang || ""; S.dirty = !!d.dirty;
+      $("jd").value = d.jd || ""; S.test = !!d.test; S.job = d.job || null; S.jdOfJob = d.jdOfJob || ""; S.lang = d.lang || ""; S.dirty = !!d.dirty;
       $("md").value = d.md || "";
       if (d.template) S.template = d.template;
       if (d.target != null) $("target").value = d.target;

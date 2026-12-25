@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CareerPR — резюме под вакансию</title>
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 <header><h1>CareerPR <span>резюме под вакансию</span></h1></header>
@@ -11,6 +11,20 @@
 <div id="toast" class="hidden"></div>
 
 <main>
+  <details class="card" id="meBox">
+    <summary><b>Мои данные</b> — шапка резюме, задаётся один раз для всех шаблонов</summary>
+    <div class="grid">
+      <label>Имя и фамилия<input data-me="name"></label>
+      <label>Телефон<input data-me="phone"></label>
+      <label>Email<input data-me="email" type="email"></label>
+      <label>Город<input data-me="city"></label>
+      <label>Страна<input data-me="country"></label>
+      <label>LinkedIn<input data-me="linkedin"></label>
+      <label>GitHub<input data-me="github"></label>
+    </div>
+    <div class="row"><button id="meSave">Сохранить</button><span id="meInfo" class="muted"></span></div>
+  </details>
+
   <!-- 1. VACANCY -->
   <section class="card">
     <h2>1 · Вакансия</h2>
@@ -103,7 +117,7 @@
   </dialog>
 
 <script src="progress.js?v=9"></script>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 <script src="ai.js?v=11"></script>
-<script src="struct.js?v=9"></script>
+<script src="struct.js?v=10"></script>
 </body></html>

@@ -34,12 +34,19 @@ class OfflineLLM:
         skills = p.get("skills") or {}
         if isinstance(skills, list):
             skills = {"Skills": skills}
+        summary, title = " ".join(p.get("theses") or []), job.get("title") or p.get("title", "")
+        if not jobs:  # empty profile: the vacancy is the only source
+            words = [*job.get("must", []), *job.get("nice", [])]
+            skills = {"Skills": words} if words else {}
+            summary = f"{title}: {', '.join(words[:6])}."
+            jobs = [{"role": title, "company": "[Компания]", "period": "[Период]",
+                     "bullets": [f"Работа с {w}" for w in words[:4]]}]  # fmt: skip
         return schema(
             text=cvmd.build_md(
                 name=p.get("name", ""),
-                title=job.get("title") or p.get("title", ""),
+                title=title,
                 contacts=p.get("contacts") or {},
-                summary=" ".join(p.get("theses") or []),
+                summary=summary,
                 skills=skills,
                 experience=jobs,
                 education=p.get("education") or [],
